@@ -31,9 +31,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     a7.update.state().then((s) => live && setUpdate(s)).catch(() => undefined)
     a7.settings.get().then((s) => live && setSettingsState(s)).catch(() => undefined)
     const offs = [a7.onHistory(setHistory), a7.onSync(setSync), a7.onUpdate(setUpdate)]
+    // Check GitHub Releases on its own: 5 s after start, then every 6 h. The toast shows the result.
+    const checkUpdate = () => void a7.update.check().catch(() => undefined)
+    const firstCheck = window.setTimeout(checkUpdate, 5000)
+    const everyCheck = window.setInterval(checkUpdate, 6 * 60 * 60 * 1000)
     return () => {
       live = false
       offs.forEach((f) => f())
+      window.clearTimeout(firstCheck)
+      window.clearInterval(everyCheck)
     }
   }, [])
 
