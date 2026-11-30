@@ -129,7 +129,7 @@ pub fn run() {
                 store: store.clone(),
                 settings: store::SettingsStore::new(dir.join("settings.json")),
                 gist: gist.clone(),
-                update: Mutex::new(UpdateInner { state: UpdateState::Idle, pending: None }),
+                update: Mutex::new(UpdateInner { state: UpdateState::Idle, pending: None, bytes: None }),
                 mini: Mutex::new(MiniState::default()),
             });
 

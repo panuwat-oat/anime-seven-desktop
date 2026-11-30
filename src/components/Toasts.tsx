@@ -57,7 +57,6 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
                   <button className="btn sm" onClick={() => window.a7.update.install()}>รีสตาร์ตแล้วอัปเดต</button>
                   <button className="btn sm ghost" onClick={() => setDismissedUpdate(updKey)}>ไว้ทีหลัง</button>
                 </div>
-                <p className="later">กด "ไว้ทีหลัง" = ติดตั้งตอนปิดแอปครั้งถัดไป</p>
               </>
             ) : update.kind === 'Downloading' ? (
               <>

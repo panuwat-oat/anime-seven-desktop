@@ -42,6 +42,8 @@ pub enum UpdateState {
 pub struct UpdateInner {
     pub state: UpdateState,
     pub pending: Option<Update>,
+    /// Installer bytes downloaded in the background; install() runs them.
+    pub bytes: Option<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -181,35 +183,37 @@ fn set_update(app: &AppHandle, st: &AppState, s: UpdateState) {
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle, st: S<'_>) -> Res<()> {
+    // Already downloading or downloaded: nothing to do (start-up check, 6 h timer and the button can overlap).
+    if matches!(st.update.lock().unwrap().state, UpdateState::Downloading { .. } | UpdateState::Ready { .. }) {
+        return Ok(());
+    }
     set_update(&app, &st, UpdateState::Checking);
     let upd = match app.updater() {
         Ok(u) => u.check().await.map_err(|e| e.to_string()),
         Err(e) => Err(e.to_string()),
     };
-    match upd {
-        Ok(Some(u)) => {
-            let version = u.version.clone();
-            st.update.lock().unwrap().pending = Some(u);
-            set_update(&app, &st, UpdateState::Available { version });
+    let u = match upd {
+        Ok(Some(u)) => u,
+        Ok(None) => {
+            set_update(&app, &st, UpdateState::UpToDate);
+            return Ok(());
         }
-        Ok(None) => set_update(&app, &st, UpdateState::UpToDate),
-        Err(m) => set_update(&app, &st, UpdateState::Failed { message: m }),
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn update_install(app: AppHandle, st: S<'_>) -> Res<()> {
-    let Some(u) = st.update.lock().unwrap().pending.clone() else {
-        return Err(A7Error::new(Kind::NotFound, "no update available"));
+        Err(m) => {
+            set_update(&app, &st, UpdateState::Failed { message: m });
+            return Ok(());
+        }
     };
     let version = u.version.clone();
+    st.update.lock().unwrap().pending = Some(u.clone());
+    set_update(&app, &st, UpdateState::Available { version: version.clone() });
+
+    // Download quietly in the background; the user only confirms the restart (UI shows Ready).
     set_update(&app, &st, UpdateState::Downloading { pct: 0 });
     let mut got: u64 = 0;
     let mut last_pct = 0u32;
     let app2 = app.clone();
     let res = u
-        .download_and_install(
+        .download(
             move |chunk, total| {
                 got += chunk as u64;
                 if let Some(t) = total.filter(|t| *t > 0) {
@@ -224,8 +228,31 @@ pub async fn update_install(app: AppHandle, st: S<'_>) -> Res<()> {
         )
         .await;
     match res {
-        Ok(()) => set_update(&app, &st, UpdateState::Ready { version }),
+        Ok(bytes) => {
+            st.update.lock().unwrap().bytes = Some(bytes);
+            set_update(&app, &st, UpdateState::Ready { version });
+        }
         Err(e) => set_update(&app, &st, UpdateState::Failed { message: e.to_string() }),
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_install(app: AppHandle, st: S<'_>) -> Res<()> {
+    let (u, bytes) = {
+        let g = st.update.lock().unwrap();
+        (g.pending.clone(), g.bytes.clone())
+    };
+    let Some(u) = u else {
+        return Err(A7Error::new(Kind::NotFound, "no update available"));
+    };
+    let res = match bytes {
+        // On Windows this launches the NSIS installer and exits the app; the installer restarts it.
+        Some(b) => u.install(b),
+        None => u.download_and_install(|_, _| {}, || {}).await,
+    };
+    if let Err(e) = res {
+        set_update(&app, &st, UpdateState::Failed { message: e.to_string() });
     }
     Ok(())
 }
