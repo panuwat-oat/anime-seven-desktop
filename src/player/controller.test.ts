@@ -102,8 +102,16 @@ describe('PlayerController', () => {
     expect(calls.video).toContain(103) // prefetch of the next episode
     expect(calls.video.filter((x) => x === 103)).toHaveLength(1)
 
-    // OP: offered, not auto-skipped
+    // OP: 5 s countdown; "ดู OP" cancels it and leaves a skip button
     expect(eng.seeks).toEqual([])
+    expect(s.pill?.text).toBe('ข้าม OP ใน 5 วิ')
+    expect(s.pill?.action).toEqual({ kind: 'keepIntro', label: 'ดู OP', toSec: 140 })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(c.getSnapshot().pill?.text).toBe('ข้าม OP ใน 3 วิ')
+    c.onPillAction(c.getSnapshot().pill!)
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(eng.seeks).toEqual([])
+    s = c.getSnapshot()
     expect(s.pill?.text).toBe('กำลังเล่น OP')
     expect(s.pill?.action).toEqual({ kind: 'skipIntro', label: 'ข้าม OP', toSec: 140 })
     c.onPillAction(s.pill!)
@@ -202,10 +210,30 @@ describe('PlayerController', () => {
       expect(c.getSnapshot().introEnd).toBe(190)
       eng.snap.pos = 100.5
       await vi.advanceTimersByTimeAsync(250)
-      expect(eng.seeks).toEqual([]) // offered only
-      expect(c.getSnapshot().pill?.action).toEqual({ kind: 'skipIntro', label: 'ข้าม OP', toSec: 190 })
-      expect(c.triggerPillAction()).toBe(true) // Enter key
+      expect(eng.seeks).toEqual([]) // counting down
+      expect(c.getSnapshot().pill?.action).toEqual({ kind: 'keepIntro', label: 'ดู OP', toSec: 190 })
+      expect(c.triggerPillAction()).toBe(true) // Enter key = skip now
       expect(eng.seeks).toEqual([190])
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(eng.seeks).toEqual([190]) // countdown is gone
+      c.destroy()
+    })
+
+    it('OP countdown runs out: skips by itself after 5 s', async () => {
+      const { a7 } = makeA7()
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, yt({ opStart: 100, opEnd: 190 }))
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      eng.snap.pos = 100.5
+      await vi.advanceTimersByTimeAsync(250)
+      expect(c.getSnapshot().pill?.text).toBe('ข้าม OP ใน 5 วิ')
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(eng.seeks).toEqual([])
+      expect(c.getSnapshot().pill?.text).toBe('ข้าม OP ใน 1 วิ')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(eng.seeks).toEqual([190])
+      expect(c.getSnapshot().pill?.text).toBe('ข้าม OP → 3:10')
       c.destroy()
     })
 

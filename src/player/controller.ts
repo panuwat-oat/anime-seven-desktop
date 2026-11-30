@@ -51,7 +51,8 @@ export interface PlayerProps {
 export type Phase = 'loading' | 'ready' | 'error'
 
 export interface PillAction {
-  kind: 'skipIntro'
+  /** skipIntro = jump past the OP; keepIntro = cancel the OP countdown and keep watching. */
+  kind: 'skipIntro' | 'keepIntro'
   label: string
   toSec: number
 }
@@ -115,6 +116,8 @@ export function isOffline(): boolean {
 }
 
 export const UP_NEXT_MS = 10000
+/** OP reached: seconds counted down before the player skips it by itself. */
+export const INTRO_COUNTDOWN_S = 5
 const SAVE_EVERY_MS = 5000
 const TICK_MS = 250
 
@@ -132,6 +135,7 @@ export class PlayerController {
   private tickTimer: number | undefined
   private upNextTimer: number | undefined
   private pillTimer: number | undefined
+  private introTimer: number | undefined
   private osdTimer: number | undefined
   private seq = 0
   private loadToken = 0
@@ -217,6 +221,7 @@ export class PlayerController {
     this.destroyed = true
     window.clearInterval(this.tickTimer)
     window.clearInterval(this.upNextTimer)
+    window.clearInterval(this.introTimer)
     window.clearTimeout(this.pillTimer)
     window.clearTimeout(this.osdTimer)
     this.unsubHistory?.()
@@ -236,6 +241,7 @@ export class PlayerController {
     const token = ++this.loadToken
     const alive = () => !this.destroyed && token === this.loadToken
     this.cancelUpNext()
+    this.cancelIntroCountdown()
     this.engine.stop()
     this.endedHandled = false
     this.cues = []
@@ -685,8 +691,11 @@ export class PlayerController {
     const a = p.action
     if (!a) return
     if (a.kind === 'skipIntro') {
-      this.seekTo(a.toSec)
-      this.showPill(`ข้าม OP → ${formatTime(a.toSec)}`, undefined, 2000)
+      this.skipIntroNow(a.toSec)
+    } else if (a.kind === 'keepIntro') {
+      // "ดู OP": stop the countdown, leave a skip button up until the OP ends
+      this.cancelIntroCountdown()
+      this.showIntroButton(a.toSec, this.state.pos)
     }
   }
 
@@ -694,7 +703,9 @@ export class PlayerController {
   triggerPillAction(): boolean {
     const p = this.state.pill
     if (!p?.action) return false
-    this.onPillAction(p)
+    // Enter during the OP countdown = skip now (the button itself is "ดู OP")
+    if (p.action.kind === 'keepIntro') this.skipIntroNow(p.action.toSec)
+    else this.onPillAction(p)
     return true
   }
 
@@ -708,8 +719,46 @@ export class PlayerController {
     }, 900)
   }
 
-  /** OP reached: offer a skip button until the OP ends (no auto seek). */
+  /** OP reached: count down 5 s (the OP keeps playing), then skip it. "ดู OP" cancels. */
   private offerSkipIntro(toSec: number, pos: number): void {
+    this.cancelIntroCountdown()
+    if ((toSec - pos) / (this.state.rate > 0 ? this.state.rate : 1) <= INTRO_COUNTDOWN_S) {
+      this.showIntroButton(toSec, pos) // OP ends before the countdown would
+      return
+    }
+    let left = INTRO_COUNTDOWN_S
+    const action: PillAction = { kind: 'keepIntro', label: 'ดู OP', toSec }
+    this.showPill(`ข้าม OP ใน ${left} วิ`, action, (INTRO_COUNTDOWN_S + 1) * 1000)
+    const id = this.seq
+    this.introTimer = window.setInterval(() => {
+      if (this.state.pill?.id !== id) {
+        this.cancelIntroCountdown() // replaced by another message: leave the OP alone
+        return
+      }
+      left -= 1
+      if (left > 0) this.set({ pill: { id, text: `ข้าม OP ใน ${left} วิ`, action } })
+      else this.skipIntroNow(toSec)
+    }, 1000)
+  }
+
+  private cancelIntroCountdown(): void {
+    window.clearInterval(this.introTimer)
+    this.introTimer = undefined
+  }
+
+  /** Jump past the OP (countdown ran out / button / Enter). No jump if playback already left the OP. */
+  private skipIntroNow(toSec: number): void {
+    this.cancelIntroCountdown()
+    if (this.state.pos >= toSec - 1) {
+      if (this.state.pill?.action) this.set({ pill: null })
+      return
+    }
+    this.seekTo(toSec)
+    this.showPill(`ข้าม OP → ${formatTime(toSec)}`, undefined, 2000)
+  }
+
+  /** A skip button until the OP ends (no auto seek). */
+  private showIntroButton(toSec: number, pos: number): void {
     const rate = this.state.rate > 0 ? this.state.rate : 1
     const ms = Math.min(120000, Math.max(3000, ((toSec - pos) / rate) * 1000))
     this.showPill('กำลังเล่น OP', { kind: 'skipIntro', label: 'ข้าม OP', toSec }, ms)
