@@ -12,6 +12,7 @@ export interface TimelineProps {
   pos: number
   dur: number
   buffered: number
+  introStart?: number
   introEnd: number
   outroSkip: number
   previewAt?: (t: number) => ThumbCue | null
@@ -56,7 +57,7 @@ export function Timeline(p: TimelineProps) {
   }
 
   const shown = drag ?? (p.dur > 0 ? clamp01(p.pos / p.dur) : 0)
-  const seg = seekSegments(p.dur, p.introEnd, p.outroSkip)
+  const seg = seekSegments(p.dur, p.introEnd, p.outroSkip, p.introStart ?? 0)
   const hoverT = hover != null ? hover * p.dur : 0
   const cue = hover != null && !p.thin && p.previewAt ? p.previewAt(hoverT) : null
   const tipLeft = hover != null ? Math.min(Math.max(hover * width, 88), Math.max(88, width - 88)) : 0

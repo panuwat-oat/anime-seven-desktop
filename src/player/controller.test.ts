@@ -154,6 +154,82 @@ describe('PlayerController', () => {
     c.destroy()
   })
 
+  describe('per-episode OP/ED (YouTube catalog)', () => {
+    const yt = (e: Partial<PlayerProps['episodes'][number]>, over: Partial<PlayerProps> = {}) =>
+      props({
+        episodes: [1, 2, 3].map((ep) => ({ ep, playId: 0, url: `u${ep}`, season: 1, label: '', compilation: false, ...(ep === 2 ? e : {}) })),
+        ...over
+      })
+
+    it('late OP: plays the cold open, jumps at opStart to opEnd; timeline shows the real range', async () => {
+      const { a7 } = makeA7()
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, yt({ opStart: 100, opEnd: 190 }))
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(eng.seeks).toEqual([]) // cold open plays
+      expect(c.getSnapshot().introStart).toBe(100)
+      expect(c.getSnapshot().introEnd).toBe(190)
+      eng.snap.pos = 100.5
+      await vi.advanceTimersByTimeAsync(250)
+      expect(eng.seeks).toEqual([190])
+      c.onPillAction(c.getSnapshot().pill!)
+      expect(eng.seeks).toEqual([190, 100]) // undo returns to the OP start
+      c.destroy()
+    })
+
+    it('per-episode times beat the series/user value (props.skip)', async () => {
+      const { a7 } = makeA7()
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, yt({ opStart: 30, opEnd: 120, edBeforeEnd: 90 }, { skip: { introEnd: 140, outroSkip: 180 } }))
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      const s = c.getSnapshot()
+      expect([s.introEnd, s.introStart]).toEqual([120, 30])
+      expect(s.outroSkip).toBe(90)
+      // ED threshold uses 1260 - 90 = 1170, not the series 1080
+      eng.snap.pos = 1079
+      await vi.advanceTimersByTimeAsync(250)
+      eng.snap.pos = 1081
+      await vi.advanceTimersByTimeAsync(250)
+      expect(c.getSnapshot().upNext).toBeNull()
+      eng.snap.pos = 1169
+      await vi.advanceTimersByTimeAsync(250)
+      eng.snap.pos = 1171
+      await vi.advanceTimersByTimeAsync(250)
+      expect(c.getSnapshot().upNext?.ep).toBe(3)
+      c.destroy()
+    })
+
+    it('ed 0 (post-credits scene): no early next episode, waits for the end', async () => {
+      const { a7 } = makeA7()
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, yt({ opStart: 30, opEnd: 120, edBeforeEnd: 0 }))
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      for (const p of [1079, 1081, 1200, 1250]) {
+        eng.snap.pos = p
+        await vi.advanceTimersByTimeAsync(250)
+      }
+      expect(c.getSnapshot().upNext).toBeNull()
+      eng.snap.ended = true
+      await vi.advanceTimersByTimeAsync(300)
+      expect(c.getSnapshot().upNext?.ep).toBe(3)
+      c.destroy()
+    })
+
+    it('episode without per-episode times falls back to the series value', async () => {
+      const { a7 } = makeA7()
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, yt({}))
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(eng.seeks).toEqual([140])
+      expect(c.getSnapshot().introStart).toBe(0)
+      c.destroy()
+    })
+  })
+
   it('resumes from startPos and marks OP / ED', async () => {
     const { a7, calls } = makeA7()
     const eng = new FakeEngine()

@@ -69,6 +69,8 @@ export interface UiState {
   muted: boolean
   autoNext: boolean
   panelOpen: boolean
+  /** OP window start (non-zero only for per-episode catalog times, e.g. after a cold open). */
+  introStart: number
   introEnd: number
   outroSkip: number
   pill: Pill | null
@@ -88,7 +90,7 @@ const TICK_MS = 250
 export const INITIAL_UI: UiState = {
   phase: 'loading', loadStep: 0, startLabel: '', errorText: '', ep: 0, epLabel: '', seriesTitle: '', subtitle: '',
   prevEp: null, nextEp: null, playing: false, buffering: false, pos: 0, dur: 0, buffered: 0, adShowing: false,
-  rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, introEnd: 0, outroSkip: 0, pill: null,
+  rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
   osd: null, upNext: null, poster: null, hasPreview: false, watched: [], curRec: null, prefetchedEp: null
 }
 
@@ -225,7 +227,13 @@ export class PlayerController {
       this.firstLoad = false
 
       // a compilation is one long clip: nothing to auto-skip
-      const st: SkipTimes = episode.compilation ? { introEnd: 0, outroSkip: 0 } : { ...this.baseSkip }
+      const base: SkipTimes = episode.compilation ? { introEnd: 0, outroSkip: 0 } : { ...this.baseSkip }
+      // per-episode times detected from the audio (YouTube catalog) beat the series-wide / user values
+      const st: SkipTimes = {
+        introEnd: episode.opEnd ?? base.introEnd,
+        outroSkip: episode.edBeforeEnd ?? base.outroSkip
+      }
+      const introStart = episode.opEnd != null ? episode.opStart ?? 0 : 0
       const yt = !!this.props.youtube
       this.writeProgress(ep, {
         title: this.props.title,
@@ -239,11 +247,13 @@ export class PlayerController {
       const startSec = resume > st.introEnd ? resume : 0
       const startLabel = startSec > 0
         ? `เริ่มเล่นที่ ${formatTime(startSec)}`
-        : st.introEnd > 0 ? `เริ่มเล่นที่ ${formatTime(st.introEnd)} (ข้าม OP)` : 'เริ่มเล่น'
+        : st.introEnd > 0 && introStart > 0
+          ? `เริ่มเล่น (ข้าม OP ${formatTime(introStart)}–${formatTime(st.introEnd)})`
+          : st.introEnd > 0 ? `เริ่มเล่นที่ ${formatTime(st.introEnd)} (ข้าม OP)` : 'เริ่มเล่น'
       this.set({
         loadStep: 1, epLabel: episode.label, seriesTitle: yt ? this.props.title : en,
         subtitle: [yt ? episode.label : th, this.props.subtitle ?? ''].filter(Boolean).join(' · '),
-        prevEp: prevN, nextEp: nextN, startLabel, introEnd: st.introEnd, outroSkip: st.outroSkip
+        prevEp: prevN, nextEp: nextN, startLabel, introStart, introEnd: st.introEnd, outroSkip: st.outroSkip
       })
 
       let src: string
@@ -260,7 +270,7 @@ export class PlayerController {
         poster = info.poster
       }
       this.set({ loadStep: 2, poster: poster ?? episode.thumb ?? null })
-      this.skip.reset(0, st.introEnd, st.outroSkip, resume)
+      this.skip.reset(introStart, st.introEnd, st.outroSkip, resume)
       this.lastSaveAt = performance.now()
       this.engine.load({ src, startSec, autoplay: true, rate: this.state.rate, poster })
       this.engine.setVolume(this.state.volume)
@@ -517,7 +527,7 @@ export class PlayerController {
     if (pos <= 0) return
     void this.a7.history.setSkip(this.props.slug, pos, null)
     this.baseSkip = { ...this.baseSkip, introEnd: pos }
-    this.set({ introEnd: pos })
+    this.set({ introStart: 0, introEnd: pos })
     this.showPill(`จำแล้ว: เรื่องนี้ข้าม OP ไป ${formatTime(pos)}`, undefined, 3000)
   }
 
@@ -532,7 +542,7 @@ export class PlayerController {
   }
 
   onPillAction(p: Pill): void {
-    if (p.action === 'undoSkip') this.seekTo(0)
+    if (p.action === 'undoSkip') this.seekTo(this.state.introStart)
     this.dismissPill(p.id)
   }
 

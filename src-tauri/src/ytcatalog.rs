@@ -22,6 +22,10 @@ pub fn watch_url(id: &str) -> String {
 struct RawVideo {
     id: String,
     title: Option<String>,
+    /// [start, end] in seconds; ignored unless exactly 2 ints with end > start.
+    op: Option<Vec<serde_json::Value>>,
+    /// seconds before the end where the ED starts (0 = post-credits scene).
+    ed: Option<i64>,
 }
 #[derive(Deserialize)]
 struct RawSeason {
@@ -64,6 +68,13 @@ pub fn parse(text: &str) -> Res<Vec<SeriesDetail>> {
                     } else {
                         format!("{} ตอน {}", se.name.clone().unwrap_or_default(), vi + 1)
                     };
+                    let op = vo.op.as_ref().and_then(|v| match v.as_slice() {
+                        [a, b] => match (a.as_i64(), b.as_i64()) {
+                            (Some(a), Some(b)) if b > a => Some((a, b)),
+                            _ => None,
+                        },
+                        _ => None,
+                    });
                     eps.push(Episode {
                         ep: eps.len() as i64 + 1,
                         play_id: 0,
@@ -71,6 +82,9 @@ pub fn parse(text: &str) -> Res<Vec<SeriesDetail>> {
                         season: si as i64 + 1,
                         label,
                         compilation: comp,
+                        op_start: op.map(|o| o.0),
+                        op_end: op.map(|o| o.1),
+                        ed_before_end: vo.ed,
                     });
                 }
             }
@@ -188,6 +202,28 @@ mod tests {
         assert_eq!(dr.default_skip, Some((0, 75)));
         assert!(dr.youtube && dr.dub);
         assert_eq!((1..=96).collect::<Vec<_>>(), dr.episodes.iter().map(|e| e.ep).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn per_episode_op_and_ed() {
+        let j = r#"{"series":[{"key":"y","title":"Y","channel":"C","poster":"p","seasons":[{"name":"S","videos":[
+            {"id":"aaaaaaaaaaa","op":[95,184],"ed":88},{"id":"bbbbbbbbbbb"},{"id":"ccccccccccc","op":[50,40]},
+            {"id":"ddddddddddd","op":[1,2,3],"ed":0}]}]}]}"#;
+        let eps = &parse(j).unwrap()[0].episodes;
+        assert_eq!((eps[0].op_start, eps[0].op_end, eps[0].ed_before_end), (Some(95), Some(184), Some(88)));
+        assert_eq!((eps[1].op_start, eps[1].op_end, eps[1].ed_before_end), (None, None, None));
+        assert_eq!((eps[2].op_start, eps[2].op_end), (None, None)); // invalid window ignored
+        assert_eq!((eps[3].op_end, eps[3].ed_before_end), (None, Some(0))); // wrong arity ignored; ed 0 kept
+    }
+
+    #[test]
+    fn bundled_has_per_episode_times() {
+        let v = parse(BUNDLED).unwrap();
+        let dr = v.iter().find(|s| s.slug == "yt-dr-stone").unwrap();
+        assert_eq!(dr.episodes[0].op_end, None); // episode 1: no times detected
+        let first = &dr.episodes[1];
+        assert_eq!((first.op_start, first.op_end, first.ed_before_end), (Some(136), Some(225), Some(92)));
+        assert!(dr.episodes.iter().any(|e| e.op_end.is_none()));
     }
 
     #[test]

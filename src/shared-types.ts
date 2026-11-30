@@ -28,6 +28,11 @@ export interface Episode {
   label: string
   /** One long clip for a whole season: no OP/ED skipping. */
   compilation: boolean
+  /** YouTube catalog only: per-episode OP window [opStart, opEnd) in seconds; absent = use the series value. */
+  opStart?: number
+  opEnd?: number
+  /** YouTube catalog only: ED starts this many seconds before the end (0 = post-credits, wait for the end); absent = series value. */
+  edBeforeEnd?: number
 }
 
 export interface Season {

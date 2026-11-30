@@ -22,12 +22,12 @@ export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2]
 export interface Segment { start: number; end: number }
 export interface SeekSegments { op: Segment | null; ed: Segment | null }
 
-/** OP = 0..introEnd, ED = dur-outroSkip..dur as fractions of dur; null when unknown / 0. */
-export function seekSegments(dur: number, introEnd: number, outroSkip: number): SeekSegments {
+/** OP = introStart..introEnd, ED = dur-outroSkip..dur as fractions of dur; null when unknown / 0. */
+export function seekSegments(dur: number, introEnd: number, outroSkip: number, introStart = 0): SeekSegments {
   if (!(dur > 0) || !Number.isFinite(dur)) return { op: null, ed: null }
   const clamp = (v: number) => Math.min(1, Math.max(0, v))
   return {
-    op: introEnd > 0 ? { start: 0, end: clamp(introEnd / dur) } : null,
+    op: introEnd > 0 ? { start: clamp(introStart / dur), end: clamp(introEnd / dur) } : null,
     ed: outroSkip > 0 ? { start: clamp((dur - outroSkip) / dur), end: 1 } : null
   }
 }

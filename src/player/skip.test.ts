@@ -85,6 +85,14 @@ describe('SkipController', () => {
     expect(c.onEnded()).toEqual(NONE)
   })
 
+  it('late OP start: plays the cold open, jumps only when the OP is reached', () => {
+    const c = new SkipController(95, 184, 85, 0)
+    expect(c.onTick(1, DUR, true)).toEqual(NONE)
+    expect(c.onTick(94.5, DUR, true)).toEqual(NONE)
+    expect(c.onTick(95.2, DUR, true)).toEqual({ kind: 'SeekTo', sec: 184, reason: 'SkipIntro' })
+    expect(c.onTick(100, DUR, true)).toEqual(NONE)
+  })
+
   it('reset re-arms everything for the next episode', () => {
     const c = new SkipController(0, 140, 180, 0)
     c.onTick(3, DUR, true)

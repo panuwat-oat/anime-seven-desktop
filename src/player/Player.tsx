@@ -261,6 +261,7 @@ export function Player(props: PlayerProps) {
       pos={ui.pos}
       dur={ui.dur}
       buffered={ui.buffered}
+      introStart={ui.introStart}
       introEnd={ui.introEnd}
       outroSkip={ui.outroSkip}
       previewAt={ui.hasPreview && ctl ? (t) => ctl.previewAt(t) : undefined}

@@ -23,6 +23,8 @@ describe('format', () => {
     expect(s.op).toEqual({ start: 0, end: 0.2 })
     expect(s.ed).toEqual({ start: 0.75, end: 1 })
     expect(seekSegments(100, 0, 0)).toEqual({ op: null, ed: null })
+    // per-episode OP window after a cold open
+    expect(seekSegments(200, 100, 20, 50).op).toEqual({ start: 0.25, end: 0.5 })
   })
   it('neighbourEp / splitTitle', () => {
     expect(neighbourEp([1, 2, 4], 2, true)).toBe(4)

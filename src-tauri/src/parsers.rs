@@ -36,6 +36,14 @@ pub struct Episode {
     pub season: i64,
     pub label: String,
     pub compilation: bool,
+    /// YouTube catalog only: OP window [op_start, op_end) in seconds, detected per episode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub op_start: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub op_end: Option<i64>,
+    /// YouTube catalog only: ED starts this many seconds before the end (0 = post-credits scene, wait for the end).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ed_before_end: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -268,6 +276,9 @@ pub fn parse_series_detail(html: &str, fallback_id: Option<i64>) -> Res<SeriesDe
             season: 0,
             label: String::new(),
             compilation: false,
+            op_start: None,
+            op_end: None,
+            ed_before_end: None,
         });
     }
     Ok(SeriesDetail {
