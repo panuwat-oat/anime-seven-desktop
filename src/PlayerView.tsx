@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Player } from './player/Player'
 import type { PlayerEpisode } from './player/Player'
@@ -6,6 +6,10 @@ import type { History, SeriesDetail } from './shared-types'
 import type { PlayRequest } from './hooks/nav'
 import { fetchSeries, peekSeries } from './lib/seriesCache'
 import { skipFor, errorText } from './lib/format'
+import { useAppData } from './hooks/appData'
+import { useOnline } from './hooks/downloads'
+import { requestNav } from './lib/navBus'
+import { AppBar, OfflineBanner, SearchBox, SyncStatus } from './components/AppBar'
 
 const APP_TITLE = 'Anime Seven'
 
@@ -20,6 +24,32 @@ export function PlayerView({ req, mini, onExit }: { req: PlayRequest; mini: bool
   const [error, setError] = useState<string | null>(null)
   const [history, setHistory] = useState<History>({})
   const [ep, setEp] = useState(req.ep)
+  const { sync } = useAppData()
+  const online = useOnline()
+  const [query, setQuery] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  // Ctrl+K and "/" focus the search of this page's app bar (the hidden shell must not react to them)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable || !!t.closest?.('[role="dialog"]'))
+      const ctrlK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'
+      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing
+      if (!ctrlK && !slash) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
+  const leaveTo = (r: Parameters<typeof requestNav>[0]) => {
+    onExit()
+    requestNav(r)
+  }
 
   useEffect(() => {
     let live = true
@@ -77,6 +107,31 @@ export function PlayerView({ req, mini, onExit }: { req: PlayRequest; mini: bool
         fourHd={detail.fourhd}
         fairy={detail.fairy}
         seriesUrl={detail.sourceUrl}
+        seriesPoster={detail.posterUrl || undefined}
+        onOpenSeries={() => leaveTo({ view: { kind: 'series', id: detail.id } })}
+        appBar={
+          <AppBar
+            onBack={onExit}
+            onHome={() => leaveTo({ view: { kind: 'home' } })}
+            status={<SyncStatus sync={sync} online={online} onClick={() => leaveTo({ view: { kind: 'settings' } })} />}
+          >
+            {!online ? (
+              <OfflineBanner />
+            ) : (
+              <SearchBox
+                value={query}
+                inputRef={inputRef}
+                onChange={setQuery}
+                onSubmit={() => query.trim() && leaveTo({ view: { kind: 'search' }, query })}
+                onClear={() => {
+                  setQuery('')
+                  inputRef.current?.focus()
+                }}
+                onEscape={() => inputRef.current?.blur()}
+              />
+            )}
+          </AppBar>
+        }
         mini={mini}
         onExit={onExit}
         onEpisodeChange={setEp}

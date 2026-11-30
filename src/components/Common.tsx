@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { TriangleAlert, RefreshCw } from 'lucide-react'
 
 export function Spinner() {
@@ -30,4 +30,23 @@ export function SectionHeader({ title, trailing }: { title: string; trailing?: R
 export function PosterImg({ src, alt }: { src?: string; alt: string }) {
   if (!src) return null
   return <img src={src} alt={alt} loading="lazy" draggable={false} />
+}
+
+/** 16:9 picture: `src` when known, `fallback` (series poster, cropped) when not or when `src` fails to load. */
+export function Pic({ src, fallback, className }: { src?: string; fallback?: string; className?: string }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  const shown = src && failed !== src ? src : fallback
+  if (!shown) return null
+  return (
+    <img
+      className={className}
+      src={shown}
+      alt=""
+      loading="lazy"
+      draggable={false}
+      onError={() => {
+        if (src && shown === src) setFailed(src)
+      }}
+    />
+  )
 }

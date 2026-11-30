@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
-import { Check, Keyboard, LoaderCircle, RefreshCw, TriangleAlert, X, ArrowLeft } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
+import { Check, CircleCheck, Keyboard, LoaderCircle, RefreshCw, TriangleAlert, X, ArrowLeft } from 'lucide-react'
 import { formatTime, seekSegments } from './format'
 import { UP_NEXT_MS, type PlayerController, type PlayerEpisode, type UiState } from './controller'
 import type { ThumbCue } from './vtt'
 import { DlBadge } from '../components/DlBadge'
 import { useDl } from '../hooks/downloads'
 import { dlKey, markOf } from '../lib/downloads'
+import { isYtSlug, ytThumb } from '../lib/entries'
+import { getEpThumb, subscribeThumbs, thumbsVersion } from '../lib/thumbs'
+import { Pic } from '../components/Common'
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
@@ -123,39 +126,62 @@ function Thumb({ cue }: { cue: ThumbCue }) {
 
 // ------------------------------------------------------------------ episode panel
 
-export function EpisodePanel({ ui, episodes, slug, onPick, onClose }: { ui: UiState; episodes: PlayerEpisode[]; slug?: string; onPick: (ep: number) => void; onClose: () => void }) {
+/** 16:9 picture of an episode row: the playing one uses the poster of the stream, YouTube its own thumbnail, others the saved poster. */
+export function rowThumb(slug: string | undefined, e: PlayerEpisode, current: boolean, poster: string | null): string | undefined {
+  if (slug && isYtSlug(slug)) return ytThumb(e.url, 'mqdefault')
+  if (current && poster) return poster
+  return e.thumb ?? (slug ? getEpThumb(slug, e.ep) : undefined)
+}
+
+export function EpisodeColumn({ ui, episodes, slug, seriesPoster, onPick, onClose, onAutoNext }: {
+  ui: UiState
+  episodes: PlayerEpisode[]
+  slug?: string
+  seriesPoster?: string
+  onPick: (ep: number) => void
+  onClose: () => void
+  onAutoNext: (on: boolean) => void
+}) {
   const dl = useDl()
+  useSyncExternalStore(subscribeThumbs, thumbsVersion)
   const sorted = [...episodes].sort((a, b) => a.ep - b.ep)
+  const listRef = useRef<HTMLDivElement>(null)
   const curRef = useRef<HTMLButtonElement>(null)
+  // bring the playing episode into view inside the list only (scrollIntoView would also move the page in theater mode)
   useEffect(() => {
-    curRef.current?.scrollIntoView({ block: 'center' })
+    const list = listRef.current
+    const cur = curRef.current
+    if (list && cur) list.scrollTop = Math.max(0, cur.offsetTop - (list.clientHeight - cur.offsetHeight) / 2)
   }, [ui.ep])
 
   return (
-    <aside className="panel" aria-label="รายการตอน">
+    <aside className="panel" aria-label="ตอนถัดไป">
       <div className="h">
-        <b>รายการตอน</b>
+        <b>ตอนถัดไป</b>
         <span className="hr">
-          <span className="muted" style={{ fontSize: 12 }}>{sorted.length} ตอน</span>
+          <button className="autonext" role="switch" aria-checked={ui.autoNext} onClick={() => onAutoNext(!ui.autoNext)} title="เล่นตอนถัดไปเองเมื่อจบ">
+            <span>เล่นต่ออัตโนมัติ</span>
+            <i className="tg" aria-hidden="true" />
+          </button>
           <button className="ib sm" onClick={onClose} aria-label="ซ่อนรายการตอน" title="ซ่อนรายการตอน (L)">
             <X size={16} />
           </button>
         </span>
       </div>
-      <div className="list">
+      <div className="list" ref={listRef}>
         {sorted.map((e) => {
           const cur = e.ep === ui.ep
           const seen = ui.watched.includes(e.ep)
           const progress = cur && ui.dur > 0 ? ui.pos / ui.dur : seen ? 1 : 0
           const sub = cur
-            ? `กำลังเล่น · ${formatTime(ui.pos)}`
+            ? 'กำลังเล่น'
             : seen ? 'ดูแล้ว'
             : ui.prefetchedEp === e.ep ? 'เตรียมลิงก์ไว้แล้ว'
             : e.ep === ui.curRec?.ep && (ui.curRec?.pos ?? 0) > 0 ? `ดูค้างที่ ${formatTime(ui.curRec?.pos ?? 0)}`
-            : e.compilation ? 'คลิปรวม' : ''
-          const thumb = cur ? ui.poster ?? e.thumb : e.thumb
+            : e.compilation ? 'คลิปรวม' : 'ยังไม่ดู'
           const st = slug ? dl[dlKey(slug, e.ep)] : undefined
           const mark = markOf(st)
+          const saved = mark === 'autoDone' || mark === 'manualDone'
           return (
             <button
               key={e.ep}
@@ -164,14 +190,16 @@ export function EpisodePanel({ ui, episodes, slug, onPick, onClose }: { ui: UiSt
               aria-current={cur ? 'true' : undefined}
               onClick={() => (cur ? undefined : onPick(e.ep))}
             >
-              <span className="th" style={thumb ? { backgroundImage: `url("${thumb}")` } : undefined}>
-                {!thumb && <em>{e.ep}</em>}
-                {mark !== 'none' && <DlBadge mark={mark} percent={st?.percent} />}
+              <span className="th">
+                <Pic src={rowThumb(slug, e, cur, ui.poster)} fallback={seriesPoster} />
+                {mark !== 'none' && !saved && <DlBadge mark={mark} percent={st?.percent} />}
+                {cur && ui.dur > 0 && <span className="dur">{formatTime(ui.dur)}</span>}
                 {progress > 0 && <span className="prog"><i style={{ width: `${progress * 100}%` }} /></span>}
               </span>
               <span className="tx">
-                <b>{e.label || `ตอนที่ ${e.ep}`}</b>
-                <span>{sub}</span>
+                <b>{e.label || `ตอน ${e.ep}`}</b>
+                <span className={cur ? 'now' : ''}>{sub}</span>
+                {saved && <span className="dlok"><CircleCheck size={12} />โหลดไว้แล้ว</span>}
               </span>
             </button>
           )
@@ -287,6 +315,7 @@ const KEYS: Array<[string, string[]]> = [
   ['ตั้งจุด OP จบ / ED เริ่ม', ['O', 'E']],
   ['หน้าต่างเล็กลอยบนสุด', ['I']],
   ['เปิด/ปิดรายการตอน', ['L']],
+  ['โหมดโรงหนัง', ['T']],
   ['กลับต้นตอน', ['B']],
   ['ค้นหาเรื่อง', ['Ctrl', 'K']]
 ]

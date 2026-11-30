@@ -84,6 +84,25 @@ describe('PlayerController', () => {
     c.destroy()
   })
 
+  it('theater and the auto-next switch are remembered through the machine settings', async () => {
+    const { a7 } = makeA7()
+    const set = vi.fn(async (p: object) => p)
+    ;(a7.settings as unknown as { set: typeof set }).set = set
+    ;(a7.settings as unknown as { get: () => Promise<object> }).get = async () => ({ autoNext: true, rate: 1, miniOnMinimize: false, panelOpen: true, volume: 1, muted: false, theater: true })
+    const c = new PlayerController(a7, new FakeEngine(), props())
+    expect(c.getSnapshot().theater).toBe(false)
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(c.getSnapshot().theater).toBe(true)
+    c.setTheater(false)
+    c.setAutoNext(false)
+    expect(c.getSnapshot().theater).toBe(false)
+    expect(c.getSnapshot().autoNext).toBe(false)
+    expect(set).toHaveBeenCalledWith({ theater: false })
+    expect(set).toHaveBeenCalledWith({ autoNext: false })
+    c.destroy()
+  })
+
   it('loads, offers OP skip (click seeks), ED -> 10 s countdown -> next episode', async () => {
     const { a7, calls } = makeA7()
     const eng = new FakeEngine()

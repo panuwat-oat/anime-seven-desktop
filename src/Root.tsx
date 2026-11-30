@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import App from './App'
 import { PlayerView } from './PlayerView'
+import { AppDataProvider } from './hooks/appData'
 import type { PlayRequest } from './hooks/nav'
 
 /**
@@ -32,7 +33,7 @@ export function Root() {
     void window.a7.win.mini(false)
   }, [setPlay])
 
-  // mouse "back" button leaves the player (and must not also pop the hidden screens)
+  // mouse "back" button and Alt+Left leave the player (and must not also pop the hidden screens)
   useEffect(() => {
     if (!play) return
     const onMouse = (e: MouseEvent) => {
@@ -42,16 +43,27 @@ export function Root() {
         exit()
       }
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        exit()
+      }
+    }
     window.addEventListener('mouseup', onMouse, true)
-    return () => window.removeEventListener('mouseup', onMouse, true)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('mouseup', onMouse, true)
+      window.removeEventListener('keydown', onKey, true)
+    }
   }, [play, exit])
 
   return (
-    <>
+    <AppDataProvider>
       <div className="shell-host" style={{ display: play ? 'none' : 'contents' }}>
         <App onPlay={setPlay} />
       </div>
       {play && <PlayerView key={playKey} req={play} mini={mini} onExit={exit} />}
-    </>
+    </AppDataProvider>
   )
 }

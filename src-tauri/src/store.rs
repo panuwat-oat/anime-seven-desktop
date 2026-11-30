@@ -97,11 +97,13 @@ pub struct Settings {
     pub panel_open: bool,
     pub volume: f64,
     pub muted: bool,
+    /// Watch page: video full width with the episode list underneath (`T`). Old settings files lack it -> false.
+    pub theater: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { auto_next: true, rate: 1.0, mini_on_minimize: false, panel_open: true, volume: 1.0, muted: false }
+        Settings { auto_next: true, rate: 1.0, mini_on_minimize: false, panel_open: true, volume: 1.0, muted: false, theater: false }
     }
 }
 
@@ -272,6 +274,20 @@ mod tests {
         let n = s.set(&json!({"rate": 1.5, "autoNext": false, "bogus": 1}));
         assert_eq!((n.rate, n.auto_next), (1.5, false));
         assert_eq!(SettingsStore::new(dir.join("s.json")).get().rate, 1.5);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn old_settings_file_without_theater_loads_with_default() {
+        let dir = tmpdir("st-old");
+        let f = dir.join("s.json");
+        std::fs::write(&f, r#"{"autoNext":false,"rate":1.25,"miniOnMinimize":false,"panelOpen":false,"volume":0.4,"muted":true}"#).unwrap();
+        let s = SettingsStore::new(f.clone());
+        let g = s.get();
+        assert_eq!((g.auto_next, g.rate, g.panel_open, g.volume, g.muted, g.theater), (false, 1.25, false, 0.4, true, false));
+        let n = s.set(&json!({"theater": true}));
+        assert!(n.theater);
+        assert!(SettingsStore::new(f).get().theater);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

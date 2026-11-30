@@ -6,16 +6,15 @@ import {
 import { PlayerController, INITIAL_UI, type PlayerProps } from './controller'
 import { HlsEngine } from './hlsEngine'
 import { YouTubeEngine } from './youtubeEngine'
-import { EpisodePanel, ErrorView, LoadingView, NextCard, ShortcutsDialog, Timeline } from './parts'
+import { EpisodeColumn, ErrorView, LoadingView, NextCard, ShortcutsDialog, Timeline } from './parts'
+import { WatchInfo } from './WatchInfo'
+import { episodeColumnVisible, watchLayout, COMPACT_W } from './layout'
 import { hasQualityChoice, qualityButtonLabel, qualityOptions } from './quality'
 import { PLAYBACK_RATES, formatRate, formatTime } from './format'
 
 export type { PlayerProps, PlayerEpisode, SkipTimes } from './controller'
 
 const IDLE_MS = 3000
-/** Below this container width the compact (mini) layout is used; below PANEL_MIN the side panel is hidden. */
-const COMPACT_W = 560
-const PANEL_MIN_W = 780
 
 export function Player(props: PlayerProps) {
   const a7 = window.a7
@@ -78,7 +77,9 @@ export function Player(props: PlayerProps) {
   }, [])
 
   const compact = miniState || width < COMPACT_W
-  const showPanel = ui.panelOpen && !compact && width >= PANEL_MIN_W && props.episodes.length > 0
+  const showPanel = episodeColumnVisible({ panelOpen: ui.panelOpen, compact, width, episodes: props.episodes.length })
+  const layout = watchLayout({ hasChrome: !!props.appBar, compact, fs, theater: ui.theater })
+  const pageMode = layout !== 'classic'
 
   // ---- controls auto-hide (3 s without mouse movement)
   const poke = useCallback(() => {
@@ -142,6 +143,7 @@ export function Player(props: PlayerProps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement | null
+      if (t?.closest?.('[role="dialog"]')) return // a dialog (skip times) owns the keyboard
       const tag = t?.tagName
       const isRange = tag === 'INPUT' && (t as HTMLInputElement).type === 'range'
       if ((tag === 'INPUT' && !isRange) || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return
@@ -198,6 +200,14 @@ export function Player(props: PlayerProps) {
         case 'e': case 'E': ctl.markEdStart(); break
         case 'i': case 'I': toggleMini(); break
         case 'l': case 'L': ctl.setPanelOpen(!s.panelOpen); break
+        case 't': case 'T':
+          if (!pageMode) {
+            handled = false
+            break
+          }
+          ctl.setTheater(!s.theater)
+          ctl.flash(s.theater ? 'โหมดปกติ' : 'โหมดโรงหนัง')
+          break
         case '?': setShortcuts((v) => !v); break
         case 'Escape':
           if (s.upNext) ctl.cancelUpNext()
@@ -218,7 +228,7 @@ export function Player(props: PlayerProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [ctl, fs, shortcuts, rateMenu, audioMenu, qualityMenu, toggleFs, toggleMini, poke])
+  }, [ctl, fs, shortcuts, rateMenu, audioMenu, qualityMenu, pageMode, toggleFs, toggleMini, poke])
 
   // ---- global media keys (work while the app is in the background)
   useEffect(() => {
@@ -286,10 +296,13 @@ export function Player(props: PlayerProps) {
   return (
     <div
       ref={rootRef}
-      className={'a7p' + (compact ? ' compact' : '') + (fs ? ' fs' : '')}
+      className={'a7p' + (compact ? ' compact' : '') + (fs ? ' fs' : '') + (pageMode ? ' page' : '') + (layout === 'theater' ? ' theater' : '') + (showPanel ? '' : ' nopanel')}
       onClickCapture={onClickCapture}
     >
+      {pageMode && props.appBar}
       <div className="player">
+        <div className="wmain">
+        <div className="vidbox">
         <div
           className={'vid' + (hideControls ? ' idle' : '') + (ad ? ' ad' : '')}
           onMouseMove={poke}
@@ -370,11 +383,11 @@ export function Player(props: PlayerProps) {
                     <span className="tm">{formatTime(ui.pos)} / {formatTime(ui.dur)}</span>
                     <span className="sp" />
                     <button className="chip" onClick={() => ctl?.seekBy(85)}>+85 วิ</button>
-                    <button className="chip op" onClick={() => ctl?.markOpEnd()} title="ตั้งจุด OP จบ (O)">
-                      <Scissors size={14} />OP จบ
+                    <button className="chip op" onClick={() => ctl?.markOpEnd()} title="ตั้งจุด OP จบ (O)" aria-label="ตั้งจุด OP จบ">
+                      <Scissors size={14} /><span className="lbl">OP จบ</span>
                     </button>
-                    <button className="chip ed" onClick={() => ctl?.markEdStart()} title="ตั้งจุด ED เริ่ม (E)">
-                      <Scissors size={14} />ED เริ่ม
+                    <button className="chip ed" onClick={() => ctl?.markEdStart()} title="ตั้งจุด ED เริ่ม (E)" aria-label="ตั้งจุด ED เริ่ม">
+                      <Scissors size={14} /><span className="lbl">ED เริ่ม</span>
                     </button>
                     {hasQualityChoice(ui.qualityLevels) && (
                       <div className="rate-wrap" data-menu="quality">
@@ -556,9 +569,29 @@ export function Player(props: PlayerProps) {
           {ready && ctl && <NextCard ui={ui} episodes={props.episodes} ctl={ctl} />}
           {ready && ui.buffering && !ui.playing && !ad && <div className="spinner" aria-label="กำลังโหลด" />}
         </div>
+        </div>
+        {pageMode && ctl && (
+          <WatchInfo
+            ui={ui}
+            props={props}
+            episode={props.episodes.find((e) => e.ep === ui.ep)}
+            seriesPoster={props.seriesPoster}
+            flash={(t) => ctl.flash(t)}
+            onOpenSeries={props.onOpenSeries}
+          />
+        )}
+        </div>
 
         {showPanel && ctl && (
-          <EpisodePanel ui={ui} episodes={props.episodes} slug={props.slug} onPick={(ep) => ctl.switchTo(ep)} onClose={() => ctl.setPanelOpen(false)} />
+          <EpisodeColumn
+            ui={ui}
+            episodes={props.episodes}
+            slug={props.slug}
+            seriesPoster={props.seriesPoster}
+            onPick={(ep) => ctl.switchTo(ep)}
+            onClose={() => ctl.setPanelOpen(false)}
+            onAutoNext={(on) => ctl.setAutoNext(on)}
+          />
         )}
       </div>
       {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}

@@ -139,6 +139,8 @@ export interface Settings {
   panelOpen: boolean
   volume: number
   muted: boolean
+  /** Watch page theater mode (`T`): video full width, episode list underneath. */
+  theater: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -147,7 +149,8 @@ export const DEFAULT_SETTINGS: Settings = {
   miniOnMinimize: false,
   panelOpen: true,
   volume: 1,
-  muted: false
+  muted: false,
+  theater: false
 }
 
 export type MediaKey = 'playpause' | 'next' | 'prev'

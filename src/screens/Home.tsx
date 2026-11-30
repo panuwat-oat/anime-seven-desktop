@@ -11,7 +11,7 @@ import { errorText, skipFor } from '../lib/format'
 import { resumeTarget } from '../lib/resume'
 import { fetchSeries, peekSeries, useWarmSeries } from '../lib/seriesCache'
 import { subscribeThumbs, thumbsVersion } from '../lib/thumbs'
-import { ErrorBox } from '../components/Common'
+import { ErrorBox, Pic } from '../components/Common'
 import { Menu, type MenuItem } from '../components/Menu'
 import { SkipDialog } from '../components/SkipDialog'
 
@@ -225,25 +225,6 @@ function SkeletonGrid({ count = 8 }: { count?: number }) {
         </div>
       ))}
     </div>
-  )
-}
-
-/** 16:9 picture: the episode's own when known, the series poster (cropped) when not or when it fails to load. */
-function Pic({ src, fallback, className }: { src?: string; fallback?: string; className?: string }) {
-  const [failed, setFailed] = useState<string | null>(null)
-  const shown = src && failed !== src ? src : fallback
-  if (!shown) return null
-  return (
-    <img
-      className={className}
-      src={shown}
-      alt=""
-      loading="lazy"
-      draggable={false}
-      onError={() => {
-        if (src && shown === src) setFailed(src)
-      }}
-    />
   )
 }
 

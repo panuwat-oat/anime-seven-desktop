@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AppDataProvider, useAppData } from './hooks/appData'
+import { useAppData } from './hooks/appData'
+import { NAV_EVENT, type NavRequest } from './lib/navBus'
 import { NavCtx, type FlashOpts, type Nav, type PlayRequest, type View } from './hooks/nav'
 import { useDl, useOnline } from './hooks/downloads'
 import { runningPercent } from './lib/downloads'
@@ -29,12 +30,9 @@ function isTyping(t: EventTarget | null): boolean {
   return !!el.closest('[role="dialog"],[role="menu"]')
 }
 
+/** Needs an `AppDataProvider` above it (Root provides one shared with the watch page). */
 export default function App(props: AppProps) {
-  return (
-    <AppDataProvider>
-      <Shell {...props} />
-    </AppDataProvider>
-  )
+  return <Shell {...props} />
 }
 
 function Shell({ onPlay: onPlayProp }: AppProps) {
@@ -113,6 +111,25 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
       window.removeEventListener('mouseup', onMouse)
     }
   }, [back, focusSearch])
+
+  // the watch page asks for a screen (series page, search, settings, home) after leaving the player
+  useEffect(() => {
+    const onNav = (e: Event) => {
+      const r = (e as CustomEvent<NavRequest>).detail
+      if (!r) return
+      if (r.view.kind === 'series') {
+        setStack((s) => [...s, r.view])
+      } else if (r.view.kind === 'search') {
+        setQuery(r.query ?? '')
+        setStack((s) => (s[s.length - 1].kind === 'search' ? s : [...s, { kind: 'search' }]))
+        setSubmitTick((n) => n + 1)
+      } else {
+        setStack([r.view])
+      }
+    }
+    window.addEventListener(NAV_EVENT, onNav)
+    return () => window.removeEventListener(NAV_EVENT, onNav)
+  }, [])
 
   // a new view starts at the top
   useEffect(() => {

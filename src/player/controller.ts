@@ -2,6 +2,7 @@
  * Playback brain: port of player/ui/PlayerViewModel.kt. Framework-free (React reads it through subscribe/getSnapshot).
  * Drives a PlayerEngine (hls.js or YouTube) + SkipController, saves progress, prefetches the next episode.
  */
+import type { ReactNode } from 'react'
 import { SkipController } from './skip'
 import type { AudioTrackInfo, PlayerEngine } from './engine'
 import { QUALITY_AUTO, bufferHintText, shouldShowBufferHint, type QualityLevel } from './quality'
@@ -45,6 +46,12 @@ export interface PlayerProps {
   mini?: boolean
   /** Subtitle under the title, e.g. "พากย์ไทย". */
   subtitle?: string
+  /** Watch-page chrome: the app bar shown above the video (omitted = the video always fills the window). */
+  appBar?: ReactNode
+  /** Series poster: avatar of the series row and fallback of the episode pictures. */
+  seriesPoster?: string
+  /** "หน้าเรื่อง" button of the watch page. */
+  onOpenSeries?: () => void
   onExit: () => void
   onEpisodeChange?: (ep: number) => void
 }
@@ -96,6 +103,8 @@ export interface UiState {
   muted: boolean
   autoNext: boolean
   panelOpen: boolean
+  /** Watch page theater mode (video full width, list underneath). */
+  theater: boolean
   /** OP window start (non-zero only for per-episode catalog times, e.g. after a cold open). */
   introStart: number
   introEnd: number
@@ -125,7 +134,7 @@ const TICK_MS = 250
 export const INITIAL_UI: UiState = {
   phase: 'loading', loadStep: 0, startLabel: '', errorText: '', ep: 0, epLabel: '', seriesTitle: '', subtitle: '',
   prevEp: null, nextEp: null, playing: false, buffering: false, pos: 0, dur: 0, buffered: 0, adShowing: false,
-  audioTracks: [], audioTrack: -1, qualityLevels: [], qualitySel: QUALITY_AUTO, qualityCur: -1, bufferHint: null, rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
+  audioTracks: [], audioTrack: -1, qualityLevels: [], qualitySel: QUALITY_AUTO, qualityCur: -1, bufferHint: null, rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, theater: false, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
   osd: null, upNext: null, poster: null, hasPreview: false, watched: [], curRec: null, prefetchedEp: null
 }
 
@@ -200,7 +209,7 @@ export class PlayerController {
     this.eps = [...this.props.episodes].sort((a, b) => a.ep - b.ep)
     try {
       const st = await this.a7.settings.get()
-      this.set({ rate: st.rate, volume: st.volume, muted: st.muted, autoNext: st.autoNext, panelOpen: st.panelOpen })
+      this.set({ rate: st.rate, volume: st.volume, muted: st.muted, autoNext: st.autoNext, panelOpen: st.panelOpen, theater: !!st.theater })
     } catch {
       /* defaults */
     }
@@ -669,6 +678,23 @@ export class PlayerController {
   setPanelOpen(open: boolean): void {
     this.set({ panelOpen: open })
     void this.a7.settings.set({ panelOpen: open })
+  }
+
+  setTheater(on: boolean): void {
+    this.set({ theater: on })
+    void this.a7.settings.set({ theater: on })
+  }
+
+  /** "เล่นต่ออัตโนมัติ" switch of the episode column (same setting as the one in the settings screen). */
+  setAutoNext(on: boolean): void {
+    this.set({ autoNext: on })
+    void this.a7.settings.set({ autoNext: on })
+    if (!on) this.cancelAutoCountdown()
+  }
+
+  /** Auto-next turned off while an automatic countdown runs: stop it (a manual card stays). */
+  private cancelAutoCountdown(): void {
+    if (this.state.upNext && !this.state.upNext.manual) this.cancelUpNext()
   }
 
   markOpEnd(): void {
