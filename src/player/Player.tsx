@@ -330,7 +330,24 @@ export function Player(props: PlayerProps) {
                     <button className="ib" onClick={() => ctl?.next()} disabled={ui.nextEp == null} aria-label="ตอนถัดไป">
                       <SkipForward size={20} fill="currentColor" />
                     </button>
-                    <div className="vol">
+                    <div
+                      className="vol"
+                      ref={(el) => {
+                        // mouse wheel over the volume control: up = louder, down = quieter (5% per notch).
+                        // native listener because React's onWheel is passive and cannot preventDefault.
+                        if (!el || !ctl) return
+                        const onWheel = (e: WheelEvent) => {
+                          e.preventDefault()
+                          if (e.deltaY === 0) return
+                          const s = ctl.getSnapshot()
+                          const cur = s.muted ? 0 : s.volume
+                          ctl.setVolume(Math.round((cur + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100)
+                          ctl.flash(`เสียง ${Math.round(ctl.getSnapshot().volume * 100)}%`)
+                        }
+                        el.addEventListener('wheel', onWheel, { passive: false })
+                        return () => el.removeEventListener('wheel', onWheel)
+                      }}
+                    >
                       <button className="ib" onClick={() => ctl?.toggleMute()} aria-label={ui.muted ? 'เปิดเสียง' : 'ปิดเสียง'}>
                         <VolIcon size={20} />
                       </button>
