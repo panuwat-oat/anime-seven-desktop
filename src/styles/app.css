@@ -29,7 +29,7 @@ h1,h2,h3,h4{font-weight:inherit}
 .ab-c{flex:1;min-width:0;display:flex;justify-content:center}
 .ab-r{width:200px;flex:none;display:flex;justify-content:flex-end}
 .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:17px;color:var(--text);border-radius:8px;padding:2px 4px;white-space:nowrap}
-.brand i{width:28px;height:20px;border-radius:6px;background:var(--accent);display:grid;place-items:center;color:var(--white);font-style:normal}
+.brand i{width:24px;height:24px;border-radius:7px;background:var(--accent);display:grid;place-items:center;color:var(--white);font-style:normal}
 .syncst{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:17px;color:var(--text-2);font-size:12px;white-space:nowrap}
 .syncst:hover{background:var(--surface-2);color:var(--text)}
 .syncst.ok svg{color:var(--ok)} .syncst.bad{color:var(--err)}
