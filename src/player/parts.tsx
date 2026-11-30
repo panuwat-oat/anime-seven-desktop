@@ -120,7 +120,7 @@ function Thumb({ cue }: { cue: ThumbCue }) {
 
 // ------------------------------------------------------------------ episode panel
 
-export function EpisodePanel({ ui, episodes, onPick }: { ui: UiState; episodes: PlayerEpisode[]; onPick: (ep: number) => void }) {
+export function EpisodePanel({ ui, episodes, onPick, onClose }: { ui: UiState; episodes: PlayerEpisode[]; onPick: (ep: number) => void; onClose: () => void }) {
   const sorted = [...episodes].sort((a, b) => a.ep - b.ep)
   const curRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -131,7 +131,12 @@ export function EpisodePanel({ ui, episodes, onPick }: { ui: UiState; episodes: 
     <aside className="panel" aria-label="รายการตอน">
       <div className="h">
         <b>รายการตอน</b>
-        <span className="muted" style={{ fontSize: 12 }}>{sorted.length} ตอน</span>
+        <span className="hr">
+          <span className="muted" style={{ fontSize: 12 }}>{sorted.length} ตอน</span>
+          <button className="ib sm" onClick={onClose} aria-label="ซ่อนรายการตอน" title="ซ่อนรายการตอน (L)">
+            <X size={16} />
+          </button>
+        </span>
       </div>
       <div className="list">
         {sorted.map((e) => {

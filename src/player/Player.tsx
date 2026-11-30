@@ -497,7 +497,7 @@ export function Player(props: PlayerProps) {
         </div>
 
         {showPanel && ctl && (
-          <EpisodePanel ui={ui} episodes={props.episodes} onPick={(ep) => ctl.switchTo(ep)} />
+          <EpisodePanel ui={ui} episodes={props.episodes} onPick={(ep) => ctl.switchTo(ep)} onClose={() => ctl.setPanelOpen(false)} />
         )}
       </div>
       {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
