@@ -1,6 +1,16 @@
 import Hls from 'hls.js'
 import type { AudioTrackInfo, EngineSnapshot, LoadOptions, PlayerEngine } from './engine'
 
+/** Index of the sharpest level (tallest, then highest bitrate); -1 when there are none. */
+export function topLevel(levels: ReadonlyArray<{ height?: number; bitrate?: number }>): number {
+  let best = -1
+  levels.forEach((l, i) => {
+    const b = best < 0 ? null : levels[best]
+    if (!b || (l.height ?? 0) > (b.height ?? 0) || ((l.height ?? 0) === (b.height ?? 0) && (l.bitrate ?? 0) > (b.bitrate ?? 0))) best = i
+  })
+  return best
+}
+
 export class HlsEngine implements PlayerEngine {
   readonly kind = 'hls' as const
   onError: ((msg: string) => void) | null = null
@@ -74,7 +84,13 @@ export class HlsEngine implements PlayerEngine {
           this.fail(`เล่นไม่ได้ (${data.details})`)
         }
       })
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+        // always the sharpest rendition (4hd has 360p + 1080p): rather wait for buffering than drop to 360p
+        const top = topLevel(data.levels)
+        if (top >= 0) {
+          hls.startLevel = top
+          hls.currentLevel = top
+        }
         if (this.wantPlay) void this.tryPlay()
       })
       hls.loadSource(o.src)
