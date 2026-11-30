@@ -50,7 +50,11 @@ pub fn is_allowed_host(host: &str) -> bool {
 /// (`fa-newNN[-a].top`, `ani10.top`). No fake PNG header, Referer not needed, but `Accept: */*` is.
 pub fn is_fairy_host(host: &str) -> bool {
     let under = |d: &str| host == d || host.strip_suffix(d).is_some_and(|p| p.ends_with('.'));
-    under("tonytonychopper.net") || under("tonytonychopper.com") || host == "ani10.top" || (host.starts_with("fa-new") && host.ends_with(".top"))
+    // Segment hosts seen in the wild: fa-new01..12(-a).top, ani09.top, ani10.top (one label + ".top").
+    let seg = host.strip_suffix(".top").filter(|l| !l.is_empty() && !l.contains('.')).is_some_and(|l| {
+        l.starts_with("fa-new") || l.strip_prefix("ani").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    });
+    under("tonytonychopper.net") || under("tonytonychopper.com") || seg
 }
 
 /// 4hd HLS hosts (`*.plasmacdn.com`): plain TS segments, token bound to FOURHD_UA, Referer not needed.
@@ -356,10 +360,10 @@ mod tests {
 
     #[test]
     fn fairy_hosts_allowed_but_not_lookalikes() {
-        for h in ["anime.tonytonychopper.net", "tonytonychopper.net", "streaming.tonytonychopper.com", "fa-new11-a.top", "fa-new01.top", "ani10.top"] {
+        for h in ["anime.tonytonychopper.net", "tonytonychopper.net", "streaming.tonytonychopper.com", "fa-new11-a.top", "fa-new01.top", "ani10.top", "ani09.top"] {
             assert!(is_allowed_host(h) && is_fairy_host(h), "{h}");
         }
-        for h in ["tonytonychopper.net.evil.com", "eviltonytonychopper.net", "fa-new11-a.top.evil.com", "evil.top", "fa-new.example.com"] {
+        for h in ["tonytonychopper.net.evil.com", "eviltonytonychopper.net", "fa-new11-a.top.evil.com", "evil.top", "fa-new.example.com", "ani.top", "anix9.top", "x.ani10.top"] {
             assert!(!is_allowed_host(h), "{h}");
         }
         assert!(!is_fairy_host("cat.animenani.com"));
