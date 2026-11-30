@@ -243,6 +243,13 @@ mod tests {
     #[test]
     fn bundled_catalog_parses() {
         let v = parse(BUNDLED).unwrap();
+        assert!(!v.is_empty() && v.iter().all(|s| s.fairy && s.slug.starts_with("fa-") && !s.episodes.is_empty()));
+        assert!(v.iter().enumerate().all(|(i, s)| s.id == BASE_ID + i as i64));
+    }
+
+    #[test]
+    fn sample_catalog_parses() {
+        let v = parse(&fx("fairy-sample.json")).unwrap();
         assert_eq!(v.len(), 2);
         let t = &v[0];
         assert_eq!((t.id, t.slug.as_str()), (BASE_ID, "fa-tank-chair-th"));
@@ -269,6 +276,7 @@ mod tests {
     fn apply_rejects_garbage_and_search_matches_titles() {
         let c = FairyCatalog::new(None);
         assert!(!c.apply("nope") && !c.apply(r#"{"series":[]}"#));
+        assert!(c.apply(&fx("fairy-sample.json")));
         assert_eq!(c.cards().len(), 2);
         let r = c.search("tank");
         assert_eq!(r.len(), 1);
