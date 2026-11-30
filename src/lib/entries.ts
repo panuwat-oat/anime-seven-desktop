@@ -44,10 +44,10 @@ export function isCatalogSlug(slug: string): boolean {
 }
 
 /** i.ytimg.com thumbnail of a YouTube watch / youtu.be / embed URL (or a bare 11-char id). */
-export function ytThumb(url: string | undefined | null): string | undefined {
+export function ytThumb(url: string | undefined | null, quality: 'hqdefault' | 'mqdefault' = 'hqdefault'): string | undefined {
   if (!url) return undefined
   const m = /(?:[?&]v=|youtu\.be\/|\/embed\/)([\w-]{11})/.exec(url) ?? /^([\w-]{11})$/.exec(url)
-  return m ? `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg` : undefined
+  return m ? `https://i.ytimg.com/vi/${m[1]}/${quality}.jpg` : undefined
 }
 
 /**

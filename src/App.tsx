@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Search, WifiOff, X } from 'lucide-react'
 import { AppDataProvider, useAppData } from './hooks/appData'
 import { NavCtx, type FlashOpts, type Nav, type PlayRequest, type View } from './hooks/nav'
 import { useDl, useOnline } from './hooks/downloads'
 import { runningPercent } from './lib/downloads'
-import { liveCount } from './lib/format'
+import { AppBar, OfflineBanner, SearchBox, SyncStatus } from './components/AppBar'
 import { Sidebar } from './components/Sidebar'
 import { Toasts, type FlashState } from './components/Toasts'
 import { HomeScreen } from './screens/Home'
@@ -22,6 +21,14 @@ export interface AppProps {
   onPlay?: (r: PlayRequest) => void
 }
 
+/** Typing into a field (or inside a dialog / menu): single-key shortcuts such as `/` must leave it alone. */
+function isTyping(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null
+  if (!el || !el.tagName) return false
+  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable) return true
+  return !!el.closest('[role="dialog"],[role="menu"]')
+}
+
 export default function App(props: AppProps) {
   return (
     <AppDataProvider>
@@ -31,7 +38,7 @@ export default function App(props: AppProps) {
 }
 
 function Shell({ onPlay: onPlayProp }: AppProps) {
-  const { sync, update, history } = useAppData()
+  const { sync, update } = useAppData()
   const [stack, setStack] = useState<View[]>([{ kind: 'home' }])
   const [query, setQuery] = useState('')
   const [submitTick, setSubmitTick] = useState(0)
@@ -79,10 +86,13 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
     else setPlayer(r)
   }, [onPlayProp])
 
-  // global keys: Ctrl+K, Alt+Left, mouse back button
+  // global keys: Ctrl+K and / (search), Alt+Left, mouse back button
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        focusSearch()
+      } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) {
         e.preventDefault()
         focusSearch()
       } else if (e.altKey && e.key === 'ArrowLeft') {
@@ -124,76 +134,40 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
     )
   }
 
-  const showTopbar = view.kind !== 'settings' && view.kind !== 'downloads'
+  const searchGo = () => {
+    if (view.kind !== 'search') push({ kind: 'search' })
+    setSubmitTick((n) => n + 1)
+  }
 
   return (
     <NavCtx.Provider value={nav}>
+      <AppBar
+        onBack={stack.length > 1 ? back : undefined}
+        onHome={() => goRoot({ kind: 'home' })}
+        status={<SyncStatus sync={sync} online={online} onClick={() => goRoot({ kind: 'settings' })} />}
+      >
+        {!online ? (
+          <OfflineBanner />
+        ) : (
+          <SearchBox
+            value={query}
+            inputRef={inputRef}
+            onChange={(v) => {
+              setQuery(v)
+              if (view.kind !== 'search') push({ kind: 'search' })
+            }}
+            onSubmit={searchGo}
+            onClear={() => {
+              setQuery('')
+              inputRef.current?.focus()
+            }}
+            onEscape={() => inputRef.current?.blur()}
+          />
+        )}
+      </AppBar>
       <div className="body">
-        <Sidebar
-          view={view}
-          sync={sync}
-          update={update}
-          seriesCount={liveCount(history)}
-          online={online}
-          dlPercent={runningPercent(dl)}
-          onGo={goRoot}
-          onSearch={() => {
-            goRoot({ kind: 'search' })
-            requestAnimationFrame(() => inputRef.current?.focus())
-          }}
-        />
+        <Sidebar view={view} sync={sync} update={update} dlPercent={runningPercent(dl)} onGo={goRoot} />
         <main className="main" ref={mainRef} id="main" tabIndex={-1}>
-          {showTopbar && (
-            <header className="topbar">
-              {stack.length > 1 && (
-                <button className="ib" aria-label="กลับ" title="กลับ (Alt + ←)" onClick={back}>
-                  <ArrowLeft size={20} />
-                </button>
-              )}
-              {!online ? (
-                <div className="offl" role="status">
-                  <WifiOff size={16} /><b>ไม่มีเน็ต</b>· เล่นได้เฉพาะตอนที่โหลดไว้
-                </div>
-              ) : (
-              <form
-                className="searchbox"
-                role="search"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (view.kind !== 'search') push({ kind: 'search' })
-                  setSubmitTick((n) => n + 1)
-                }}
-              >
-                <Search size={16} />
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={query}
-                  placeholder="ค้นหาเรื่องจาก anime-seven"
-                  aria-label="ค้นหาเรื่อง"
-                  spellCheck={false}
-                  onChange={(e) => {
-                    setQuery(e.target.value)
-                    if (view.kind !== 'search') push({ kind: 'search' })
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      if (query) setQuery('')
-                      else inputRef.current?.blur()
-                    }
-                  }}
-                />
-                {query ? (
-                  <button type="button" className="clr" aria-label="ล้างคำค้น" onClick={() => { setQuery(''); inputRef.current?.focus() }}>
-                    <X size={16} />
-                  </button>
-                ) : (
-                  <span className="k" aria-hidden="true">Ctrl K</span>
-                )}
-              </form>
-              )}
-            </header>
-          )}
           {view.kind === 'home' && <HomeScreen flash={flash} />}
           {view.kind === 'series' && <SeriesScreen key={view.id} id={view.id} flash={flash} />}
           {view.kind === 'search' && <SearchScreen />}

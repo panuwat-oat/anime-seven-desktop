@@ -8,6 +8,7 @@ import { QUALITY_AUTO, bufferHintText, shouldShowBufferHint, type QualityLevel }
 import { neighbourEp, splitTitle, formatTime } from './format'
 import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
 import { videoIdOf } from './youtubeEngine'
+import { saveEpThumb } from '../lib/thumbs'
 import type { A7Api, A7Error, Episode, HistRecord, ProgressPatch, VideoInfo } from '../shared-types'
 
 export type PlayerEpisode = Episode & {
@@ -333,6 +334,8 @@ export class PlayerController {
           if (!alive()) return
           src = info.src
           poster = info.poster
+          // remembered on this machine only: the 16:9 picture of this episode for the home grid / episode list
+          saveEpThumb(this.slug, ep, poster)
         } catch (e) {
           if (!alive()) return
           // resolving failed (site down / link gone) but the episode is on disk: play that
