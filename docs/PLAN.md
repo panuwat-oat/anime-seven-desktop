@@ -171,3 +171,4 @@ Ticket board: https://claude.ai/artifact/FMcJMYoWgsaRe7T7Qpd72S
   The Cloudflare window must use the same `additional_browser_args` as the main window, otherwise WebView2 refuses to create
   it (0x8007139F) and search fails with Blocked. A release exe can be inspected with
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`.
+- 2026-11-30 version numbers are shared with the Android app: same number = same features (except platform-only features: Android offline prefetch + fold/split layouts; desktop mini window + keyboard shortcuts). Desktop jumped 1.0.1 → 1.0.11 after porting per-episode OP/ED (Android 6ccb13c).
