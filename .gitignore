@@ -6,3 +6,4 @@ src-tauri/gen/
 .DS_Store
 release/
 docs/screenshots/
+release-build.log

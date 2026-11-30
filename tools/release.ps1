@@ -10,7 +10,8 @@ Set-Location $root
 
 # Toolchain on this PC: x86_64-pc-windows-gnu needs scoop MinGW first on PATH; cargo dir for npx tauri.
 $mingw = Join-Path $env:USERPROFILE 'scoop\apps\mingw\current\bin'
-$cargo = Join-Path $env:USERPROFILE '.cargo\bin'
+$cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+$cargo = if ($cargoCmd) { Split-Path $cargoCmd.Source } else { Join-Path $env:USERPROFILE 'scoop\apps\rustup-gnu\current\.cargo\bin' }
 $env:PATH = "$mingw;$cargo;$env:PATH"
 
 $key = Join-Path $env:USERPROFILE '.tauri-keys\anime-seven.key'
@@ -18,16 +19,18 @@ if (-not (Test-Path $key)) { throw "updater key missing: $key" }
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $key -Raw
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
 
-# Bump version in all three manifests.
+# Bump version in all three manifests (write UTF-8 WITHOUT BOM: PS 5.1 -Encoding utf8 adds one and breaks JSON parsers).
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+function Write-NoBom($path, $text) { [IO.File]::WriteAllText((Join-Path $root $path), $text, $utf8) }
 $conf = 'src-tauri\tauri.conf.json'
-(Get-Content $conf -Raw) -replace '"version":\s*"[^"]+"', "`"version`": `"$Version`"" | Set-Content $conf -Encoding utf8 -NoNewline
+Write-NoBom $conf ((Get-Content $conf -Raw) -replace '"version":\s*"[^"]+"', "`"version`": `"$Version`"")
 $pkg = 'package.json'
-(Get-Content $pkg -Raw) -replace '(?m)^(\s*"version":\s*)"[^"]+"', "`$1`"$Version`"" | Set-Content $pkg -Encoding utf8 -NoNewline
+Write-NoBom $pkg ((Get-Content $pkg -Raw) -replace '(?m)^(\s*"version":\s*)"[^"]+"', "`$1`"$Version`"")
 $cargoToml = 'src-tauri\Cargo.toml'
 $lines = Get-Content $cargoToml
 $done = $false
 $lines = $lines | ForEach-Object { if (-not $done -and $_ -match '^version\s*=') { $done = $true; "version = `"$Version`"" } else { $_ } }
-Set-Content $cargoToml $lines -Encoding utf8
+Write-NoBom $cargoToml (($lines -join "`n") + "`n")
 
 npx tauri build
 if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
@@ -52,7 +55,7 @@ $latest = [ordered]@{
     }
   }
 }
-$latest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $out 'latest.json') -Encoding utf8
+[IO.File]::WriteAllText((Join-Path $out 'latest.json'), ($latest | ConvertTo-Json -Depth 5), $utf8)
 
 Write-Host ""
 Write-Host "Built release\$asset and release\latest.json"
