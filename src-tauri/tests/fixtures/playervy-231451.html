@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="UTF-8" />
+<title>Video</title>
+<meta name="robots" content="noindex" />
+<META NAME="GOOGLEBOT" CONTENT="noindex" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-8FDEZFBYPS"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-8FDEZFBYPS');
+</script>
+
+<style>
+html, body {
+    background: #000;
+    padding: 0;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+.wrapper { position: relative; }
+.videocontent { position: relative; color: #fff; }
+#list-server-more {
+    z-index: 1;
+    padding: 20px 10px 0 0;
+    position: absolute;
+    color: #fff;
+    top: 0;
+    right: 8px;
+    text-align: right;
+    font-family: Arial, Helvetica, sans-serif;
+}
+#show-server {
+    color: #fff;
+    padding: 5px 15px;
+    font-size: 25px;
+    background: url('https://anime-seven.com/upload/icon3.png') no-repeat center center;
+}
+.list-server-items {
+    margin-top: 3px;
+    background: rgba(0, 0, 0, .7);
+    padding-left: 0;
+}
+.list-server-items li {
+    cursor: pointer;
+    padding: 6px 5px 6px 6px;
+    color: #ccc;
+    text-align: right;
+    list-style: none;
+    border-top: solid 1px #20201f;
+    font-size: 12px;
+    transition: color 0.2s ease;
+}
+.list-server-items li.active,
+.list-server-items li:hover {
+    color: #fff;
+    font-weight: bold;
+}
+#load-iframe {
+    display: none;
+    position: relative;
+}
+#video-message {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 100vw;
+    height: 100vh;
+    background: #000;
+    color: #fff;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 20px;
+    line-height: 1.5;
+    text-align: center;
+    padding: 20px;
+    box-sizing: border-box;
+}
+#video_container {
+    width: 100vw !important;
+    height: 100vh !important;
+    border: none;
+} 
+/* v0.01 */
+</style>
+</head>
+
+<body>
+<div class="wrapper">
+  <div class="videocontent">
+    <div id="list-server-more">
+      <a href="javascript:void(0)" id="show-server" title="Show Server"></a>
+      <ul class="list-server-items">
+        <li class="linkserver" data-status="1" data-video="https://nya.animenani.com/embed/mov_AdRMifbEsAjUbj">ตัวเล่นที่ 1</li>
+        <li class="linkserver" data-status="1" data-video="https://private-okru.doodee-player.com/?token=eyJjdCI6IjJQMlg5d3Jsc0RPQUYxdXUyWmRsTUNtajJqaHdCV1BvNUNtakVYN2ptb2wrZVZHVmN0aVk1UUttd0pGeWlHaTlSaytIaDNFSmlIY2daR1hXVWg0R3FXQkpSZ0hSSFBBZGl1cnhjOHpUUkZIL1lseUQ5VzdCWFFOeDlCcHNSZndxYkJONGVnV2ZvQlpaTTRvbU0vOC8vTi9wb29tejE3OUN3R1JLMituMC9uVGpSZ3ZMbk9KSXVZQmZxbVppSnlwQ2pCTDFESWlMR2djb1ZmQnFabUJ0dURtcCtjWEhLRG53bDMyYWJ2US9PdGJ6ZkRKam5RR0FUV3JLZDN4THlibVNXWDV6cXREZkU4NWRCUzNLY3ZUcElOUFREWURDbHZFY2pOcmt0dGhMVC9valhpS1hhQ3FJemtvelVYbndJNnlaZERTR051T3UvdDRBK2l3Wnd1WUR0OC93NDgzVXV3WHkvVVdnT2I3YVVHZ2M2YkFXZ3ZUdGlzQW8wc1N3RDRxOFMxMWRHWDRZS0dydUhHWGdBK0ZmYzI2eDdjZEZBeURPZUZ2UTY1Q0tjeDBQaEhYSE5hQW1TTExXQnFYeEZlY1A4MzBTNVZybUVIVzdoWm1xRGFVVm50ZTJEUWJPd3haOVpGQWV3c1hydW1JN2JMS3VvU3Nva0l4bWZlR0o2NStqNldDbWVUYUNSZFExTmdkVGNhaEF3aUI0RVJtREdzSVBjVlJESlFxUEVOZ0pQcERRVVAwdU43MERwWnIwakpQcENwa2xrSERaRTZwUEE3Q2FCVll4a0VvUk1SaGRUd0V2c3JNdUJGTncxckRWbm1Ua1gxamd4Y0UvVGRHdUNhZGQyMmRCMXYzRmlzeGxZRldsM0xQeXllYXRkaXJoeFdBVCtsdFhpanZ6d1BTeGFIaGZKRWVYMnRxNW81NTZzdmRpcmpQMXh2RE0xbVlCVDR0ek1oZFFvYk5LRXRCOEkraERmekZPV3pUdENhUHduOE42SzJzS3BNWTIvSzl2eXlCaEo4R3V1MGNWVitpVm9yTi9iY2tsNWtQQ2dMNGRYaW5xbHZzQllCWmo2eS8wTTJUMk1iMXRmOG1TbHlqV29OOE5hc3hiWmo5cWcxd0FOYUVsMU45RThuUWoxUzBiWkFNRHRINnVqbGdURmxYUkE5UnU1M2VkZ3VNZkI5YmR2RXpvWFBEejZKQk9zSXVrQ28xakp6UW1xWXJDQzl3bm8xUjBVUTdycmhhK2YvWXJNbHNKc3JKQnhxK24zVk9EN25KR2pHN2t2S3NiWlZrWmd0akZNbjJtQmhaVUtWUlIyaXFzOEtUci9QeS9ZaGNDd0oxZWRWbDdzN1RUdVBXdEpZT1RXUnAzbnVIem54eklKUWRQbVBnTFMzSFkwVVM2czRKMlo4RVByZEJ5STNFK1ZMRmdLYlR1cEYxN2dreDFuSm9MR29jVmdwZW9SUTNpME81L3ZzQXVaZzRUMVFDRFpWZ2ZyTnFreXRSUFFDekNJcGdNTnRHT29LeVFNbUlqUXZEWG45TG9KeDFTVURQWEpXUUl5RG5raWF1b1laUzExbmJFT1hrdkhYZzNSNkxlcUViTXZZcVJzRm5teWRjNnd2ckoiLCJpdiI6IjBmNjhiZDE4NWU3YWQwYWZkMmViMWViNjQwZmMxNDlkIiwicyI6IjBjMjk5N2ZmZjY0Yjk0OGIifQ%3D%3D">ตัวเล่นที่ 3</li>
+      </ul>
+    </div>
+
+    <div id="load-iframe">
+      <iframe id="video_container" src="" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen="true" webkitallowfullscreen="true" mozallowfullscreen="true" marginwidth="0" marginheight="0" scrolling="no" frameborder="0" referrerpolicy="no-referrer-when-downgrade" style="width:100%;height:100%"></iframe>
+    </div>
+    <div id="video-message">กำลังประมวลผล หรือ อาจจะมีข้อผิดพลาด</div>
+  </div>
+</div>
+
+<script>
+$(document).ready(function() {
+    var videoMessage = "\u0e01\u0e33\u0e25\u0e31\u0e07\u0e1b\u0e23\u0e30\u0e21\u0e27\u0e25\u0e1c\u0e25 \u0e2b\u0e23\u0e37\u0e2d \u0e2d\u0e32\u0e08\u0e08\u0e30\u0e21\u0e35\u0e02\u0e49\u0e2d\u0e1c\u0e34\u0e14\u0e1e\u0e25\u0e32\u0e14";
+
+    function showVideoMessage() {
+        $("#video-message").text(videoMessage);
+        $("#video_container").attr('src', '');
+        $("#load-iframe").hide();
+        $("#video-message").css("display", "flex");
+    }
+
+    function loadIframe(link) {
+        if (link) {
+            $("#video-message").hide();
+            $("#load-iframe").show();
+            $("#video_container").attr('src', link);
+        } else {
+            showVideoMessage();
+        }
+    }
+
+    var firstServer = $(".list-server-items li.linkserver").eq(0);
+    var firstLink = firstServer.attr('data-video');
+    var firstStatus = firstServer.attr('data-status');
+
+    if (firstStatus == 1) {
+        loadIframe(firstLink);
+    } else {
+        showVideoMessage();
+    }
+
+    $(".list-server-items li").removeClass("active");
+    firstServer.addClass("active");
+
+    $("#show-server").click(function(e) {
+        e.preventDefault();
+        $(".list-server-items").toggle();
+    });
+
+    $(".list-server-items li.linkserver").click(function(e) {
+        e.preventDefault();
+        var link = $(this).attr('data-video');
+        var data_status = $(this).attr('data-status');
+
+        if ($(this).hasClass("active")) return;
+
+        if (data_status == 1) {
+            loadIframe(link);
+        } else {
+            showVideoMessage();
+        }
+
+        $(".list-server-items li").removeClass("active");
+        $(this).addClass("active");
+
+        setTimeout(function() {
+            $(".list-server-items").css("display", "none");
+        }, 2000);
+    });
+});
+</script>
+</body>
+</html>

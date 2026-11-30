@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-history-mark-watched"
+description = "Enables the history_mark_watched command without any pre-configured scope."
+commands.allow = ["history_mark_watched"]
+
+[[permission]]
+identifier = "deny-history-mark-watched"
+description = "Denies the history_mark_watched command without any pre-configured scope."
+commands.deny = ["history_mark_watched"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cf-report"
+description = "Enables the cf_report command without any pre-configured scope."
+commands.allow = ["cf_report"]
+
+[[permission]]
+identifier = "deny-cf-report"
+description = "Denies the cf_report command without any pre-configured scope."
+commands.deny = ["cf_report"]

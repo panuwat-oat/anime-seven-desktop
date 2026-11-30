@@ -1,0 +1,361 @@
+//! `#[tauri::command]`s backing the `window.a7` contract (src/a7.ts), app state and event helpers.
+//! Events: "history" (History), "sync" (SyncState), "update" (UpdateState), "mediakey" ('playpause'|'next'|'prev'),
+//! "mini" (bool).
+use crate::client::Client;
+use crate::error::{A7Error, Kind, Res};
+use crate::gist::{ConnectResult, GistSync, SyncState};
+use crate::history::{self as H, History};
+use crate::net::Net;
+use crate::parsers::{SeriesCard, SeriesDetail};
+use crate::store::{HistoryStore, Settings, SettingsStore};
+use crate::videoproto;
+use crate::ytcatalog::YtCatalog;
+use serde::Serialize;
+use serde_json::{Map, Value};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+pub struct AppState {
+    pub net: Arc<Net>,
+    pub client: Arc<Client>,
+    pub yt: Arc<YtCatalog>,
+    pub store: Arc<HistoryStore>,
+    pub settings: SettingsStore,
+    pub gist: Arc<GistSync>,
+    pub update: Mutex<UpdateInner>,
+    pub mini: Mutex<MiniState>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind")]
+pub enum UpdateState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available { version: String },
+    Downloading { pct: u32 },
+    Ready { version: String },
+    Failed { message: String },
+}
+
+pub struct UpdateInner {
+    pub state: UpdateState,
+    pub pending: Option<Update>,
+}
+
+#[derive(Default)]
+pub struct MiniState {
+    pub active: bool,
+    prev: Option<Bounds>,
+    last_mini: Option<(PhysicalPosition<i32>, PhysicalSize<u32>)>,
+}
+
+struct Bounds {
+    pos: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    maximized: bool,
+    fullscreen: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoInfo {
+    pub src: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poster: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_vtt: Option<String>,
+}
+
+type S<'a> = State<'a, AppState>;
+
+// ---------------------------------------------------------------- library
+
+#[tauri::command]
+pub async fn home(st: S<'_>) -> Res<Vec<SeriesCard>> {
+    st.client.home().await
+}
+
+#[tauri::command]
+pub async fn series(st: S<'_>, id: i64) -> Res<SeriesDetail> {
+    st.client.series(id).await
+}
+
+#[tauri::command]
+pub async fn search(st: S<'_>, q: String) -> Res<Vec<SeriesCard>> {
+    st.client.search(&q).await
+}
+
+#[tauri::command]
+pub async fn yt_catalog(st: S<'_>) -> Res<Vec<SeriesCard>> {
+    Ok(st.yt.cards())
+}
+
+pub async fn video_info(client: &Client, play_id: i64) -> Res<VideoInfo> {
+    let v = client.video_source(play_id).await?;
+    Ok(VideoInfo {
+        src: videoproto::to_proto_url(&v.manifest_url),
+        poster: v.poster_url.as_deref().map(videoproto::to_proto_url),
+        preview_vtt: v.preview_vtt_url.as_deref().map(videoproto::to_proto_url),
+    })
+}
+
+#[tauri::command]
+pub async fn video(st: S<'_>, play_id: i64) -> Res<VideoInfo> {
+    video_info(&st.client, play_id).await
+}
+
+// ---------------------------------------------------------------- history
+
+#[tauri::command]
+pub fn history_get(st: S<'_>) -> History {
+    st.store.snapshot()
+}
+
+/// pos/dur/ep/url/title/seriesUrl/poster/done/nextUrl; `done: true` pushes to the gist immediately.
+#[tauri::command]
+pub fn history_progress(st: S<'_>, slug: String, patch: Map<String, Value>) {
+    let patch: Map<String, Value> = patch.into_iter().map(|(k, v)| (k, H::normalize_numbers(&v))).collect();
+    let push_now = patch.get("done").and_then(|d| d.as_bool()).unwrap_or(false);
+    st.store.update(&slug, &patch, push_now);
+}
+
+#[tauri::command]
+pub fn history_mark_watched(st: S<'_>, slug: String, ep: i64) {
+    st.store.mark_watched(&slug, ep);
+}
+
+#[tauri::command]
+pub fn history_set_skip(st: S<'_>, slug: String, intro_end: Option<f64>, outro_skip: Option<f64>) {
+    st.store.set_skip(&slug, intro_end, outro_skip);
+}
+
+#[tauri::command]
+pub fn history_remove(st: S<'_>, slug: String) {
+    st.store.delete(&slug);
+}
+
+// ---------------------------------------------------------------- sync
+
+#[tauri::command]
+pub async fn sync_connect(st: S<'_>, token: String) -> Res<ConnectResult> {
+    st.gist.connect(&token).await.map_err(|m| A7Error::network(m))
+}
+
+#[tauri::command]
+pub fn sync_disconnect(st: S<'_>) {
+    st.gist.disconnect();
+}
+
+#[tauri::command]
+pub async fn sync_pull(st: S<'_>) -> Res<()> {
+    st.gist.pull().await.map_err(|m| A7Error::network(m))
+}
+
+#[tauri::command]
+pub fn sync_state(st: S<'_>) -> SyncState {
+    st.gist.state()
+}
+
+// ---------------------------------------------------------------- settings
+
+#[tauri::command]
+pub fn settings_get(st: S<'_>) -> Settings {
+    st.settings.get()
+}
+
+#[tauri::command]
+pub fn settings_set(st: S<'_>, partial: Value) -> Settings {
+    st.settings.set(&partial)
+}
+
+// ---------------------------------------------------------------- update
+
+fn set_update(app: &AppHandle, st: &AppState, s: UpdateState) {
+    st.update.lock().unwrap().state = s.clone();
+    let _ = app.emit("update", s);
+}
+
+#[tauri::command]
+pub async fn update_check(app: AppHandle, st: S<'_>) -> Res<()> {
+    set_update(&app, &st, UpdateState::Checking);
+    let upd = match app.updater() {
+        Ok(u) => u.check().await.map_err(|e| e.to_string()),
+        Err(e) => Err(e.to_string()),
+    };
+    match upd {
+        Ok(Some(u)) => {
+            let version = u.version.clone();
+            st.update.lock().unwrap().pending = Some(u);
+            set_update(&app, &st, UpdateState::Available { version });
+        }
+        Ok(None) => set_update(&app, &st, UpdateState::UpToDate),
+        Err(m) => set_update(&app, &st, UpdateState::Failed { message: m }),
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_install(app: AppHandle, st: S<'_>) -> Res<()> {
+    let Some(u) = st.update.lock().unwrap().pending.clone() else {
+        return Err(A7Error::new(Kind::NotFound, "no update available"));
+    };
+    let version = u.version.clone();
+    set_update(&app, &st, UpdateState::Downloading { pct: 0 });
+    let mut got: u64 = 0;
+    let mut last_pct = 0u32;
+    let app2 = app.clone();
+    let res = u
+        .download_and_install(
+            move |chunk, total| {
+                got += chunk as u64;
+                if let Some(t) = total.filter(|t| *t > 0) {
+                    let pct = ((got * 100) / t).min(100) as u32;
+                    if pct != last_pct {
+                        last_pct = pct;
+                        let _ = app2.emit("update", UpdateState::Downloading { pct });
+                    }
+                }
+            },
+            || {},
+        )
+        .await;
+    match res {
+        Ok(()) => set_update(&app, &st, UpdateState::Ready { version }),
+        Err(e) => set_update(&app, &st, UpdateState::Failed { message: e.to_string() }),
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn update_state(st: S<'_>) -> UpdateState {
+    st.update.lock().unwrap().state.clone()
+}
+
+// ---------------------------------------------------------------- window
+
+#[tauri::command]
+pub fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
+pub async fn win_pin(app: AppHandle, on: bool) -> Res<()> {
+    let w = app.get_webview_window("main").ok_or_else(|| A7Error::network("no window"))?;
+    w.set_always_on_top(on).map_err(|e| A7Error::network(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn win_fullscreen(app: AppHandle, on: Option<bool>) -> Res<bool> {
+    let w = app.get_webview_window("main").ok_or_else(|| A7Error::network("no window"))?;
+    let target = match on {
+        Some(v) => v,
+        None => !w.is_fullscreen().unwrap_or(false),
+    };
+    w.set_fullscreen(target).map_err(|e| A7Error::network(e.to_string()))?;
+    Ok(target)
+}
+
+#[tauri::command]
+pub async fn win_mini(app: AppHandle, on: bool) -> Res<()> {
+    set_mini(&app, on);
+    Ok(())
+}
+
+const MINI_W: f64 = 440.0;
+const MINI_H: f64 = 248.0;
+
+/// Mini player: small, frameless, always on top; the previous bounds come back when it ends.
+pub fn set_mini(app: &AppHandle, on: bool) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    let st = app.state::<AppState>();
+    let mut m = st.mini.lock().unwrap();
+    if m.active == on {
+        return;
+    }
+    if on {
+        let fullscreen = w.is_fullscreen().unwrap_or(false);
+        let maximized = w.is_maximized().unwrap_or(false);
+        if fullscreen {
+            let _ = w.set_fullscreen(false);
+        }
+        if maximized {
+            let _ = w.unmaximize();
+        }
+        if let (Ok(pos), Ok(size)) = (w.outer_position(), w.inner_size()) {
+            m.prev = Some(Bounds { pos, size, maximized, fullscreen });
+        }
+        let _ = w.set_min_size(Some(LogicalSize::new(320.0, 180.0)));
+        let _ = w.set_decorations(false);
+        let _ = w.set_always_on_top(true);
+        match m.last_mini {
+            Some((pos, size)) => {
+                let _ = w.set_size(size);
+                let _ = w.set_position(pos);
+            }
+            None => {
+                let _ = w.set_size(LogicalSize::new(MINI_W, MINI_H));
+                if let Ok(Some(mon)) = w.current_monitor() {
+                    let sf = mon.scale_factor();
+                    let (mw, mh) = ((MINI_W * sf) as i32, (MINI_H * sf) as i32);
+                    let margin = (24.0 * sf) as i32;
+                    let p = PhysicalPosition::new(
+                        mon.position().x + mon.size().width as i32 - mw - margin,
+                        mon.position().y + mon.size().height as i32 - mh - margin * 2,
+                    );
+                    let _ = w.set_position(p);
+                }
+            }
+        }
+    } else {
+        if let (Ok(pos), Ok(size)) = (w.outer_position(), w.inner_size()) {
+            m.last_mini = Some((pos, size));
+        }
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_decorations(true);
+        let _ = w.set_min_size(Some(LogicalSize::new(960.0, 600.0)));
+        if let Some(b) = m.prev.take() {
+            let _ = w.set_size(b.size);
+            let _ = w.set_position(b.pos);
+            if b.maximized {
+                let _ = w.maximize();
+            }
+            if b.fullscreen {
+                let _ = w.set_fullscreen(true);
+            }
+        }
+    }
+    m.active = on;
+    drop(m);
+    let _ = app.emit("mini", on);
+}
+
+// ---------------------------------------------------------------- Cloudflare window report
+
+#[tauri::command]
+pub fn cf_report(id: String, html: String, ua: String) {
+    crate::cf::report(&id, html, ua);
+}
+
+// ---------------------------------------------------------------- dev smoke helpers
+
+/// Appends a line to `%TEMP%\a7-smoke.log` (dev smoke screen only).
+#[tauri::command]
+pub fn debug_log(msg: String) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("a7-smoke.log")) {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
+/// `A7_AUTOTEST=1` makes the smoke screen drive itself (hls + YouTube) and exit.
+#[tauri::command]
+pub fn debug_autotest() -> bool {
+    std::env::var("A7_AUTOTEST").map(|v| v == "1").unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn debug_exit(app: AppHandle) {
+    app.exit(0);
+}

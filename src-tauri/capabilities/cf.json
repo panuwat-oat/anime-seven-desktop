@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "cf",
+  "description": "hidden Cloudflare-challenge windows report the solved page back over IPC",
+  "windows": ["cf-*"],
+  "remote": { "urls": ["https://www.anime-seven.com/*", "https://anime-seven.com/*"] },
+  "permissions": ["allow-cf-report"]
+}

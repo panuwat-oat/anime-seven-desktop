@@ -1,0 +1,187 @@
+/** Types shared by main, preload and renderer. Mirrors data/Models.kt + sync/History.kt of the Android app. */
+
+export interface SeriesCard {
+  id: number
+  url: string
+  /** Cleaned title: without " ตอนที่ …" / "พากย์ไทย" / "ซับไทย" / status suffix. */
+  title: string
+  fullTitle: string
+  posterUrl: string
+  dub: boolean
+  sub: boolean
+  /** e.g. "ตอนที่ 1-24", empty if the page did not carry one. */
+  episodeRangeText: string
+  /** true for entries from the YouTube catalog. */
+  youtube?: boolean
+}
+
+export interface Episode {
+  ep: number
+  /** anime-seven play id; 0 for YouTube episodes. */
+  playId: number
+  url: string
+  /** YouTube series only: season index (1-based), 0 = anime-seven. */
+  season: number
+  /** e.g. "ภาค 1 ตอน 3"; empty = show "ตอนที่ <ep>". */
+  label: string
+  /** One long clip for a whole season: no OP/ED skipping. */
+  compilation: boolean
+}
+
+export interface Season {
+  name: string
+  compilation: boolean
+}
+
+export interface SeriesDetail {
+  id: number
+  title: string
+  fullTitle: string
+  posterUrl: string
+  description: string
+  /** Key used by the userscript history, e.g. "swallowed-star". */
+  slug: string
+  episodes: Episode[]
+  dub: boolean
+  sub: boolean
+  finished: boolean
+  seasons: Season[]
+  youtube: boolean
+  channel: string
+  /** Default (introEnd, outroSkip) for YouTube catalog series. */
+  defaultSkip?: [number, number]
+}
+
+export interface VideoSource {
+  manifestUrl: string
+  posterUrl: string | null
+  previewVttUrl: string | null
+  status: string | null
+}
+
+/** What `window.a7.video(playId)` returns: all URLs are a7v:// (served by the video protocol). */
+export interface VideoInfo {
+  src: string
+  poster?: string
+  previewVtt?: string
+}
+
+export type ErrorKind = 'NotFound' | 'Blocked' | 'Network' | 'Parse'
+
+export interface A7Error {
+  kind: ErrorKind
+  message: string
+}
+
+/** A history record: raw JSON so unknown fields survive. */
+export interface HistRecord {
+  deleted?: boolean
+  updated?: number
+  title?: string
+  seriesUrl?: string
+  ep?: number
+  url?: string
+  pos?: number
+  dur?: number
+  done?: boolean
+  nextUrl?: string | null
+  watched?: number[]
+  skip?: { introEnd?: number; outroSkip?: number; t?: number; [k: string]: unknown }
+  [k: string]: unknown
+}
+export type History = Record<string, HistRecord>
+
+/** Patch accepted by history.progress (fields of a live record). */
+export interface ProgressPatch {
+  pos?: number
+  dur?: number
+  ep?: number
+  url?: string
+  title?: string
+  seriesUrl?: string
+  poster?: string
+  done?: boolean
+  nextUrl?: string | null
+}
+
+export type SyncState =
+  | { kind: 'Off' }
+  | { kind: 'Idle'; lastSyncMs: number }
+  | { kind: 'Syncing' }
+  | { kind: 'Error'; message: string }
+
+export type UpdateState =
+  | { kind: 'Idle' }
+  | { kind: 'Checking' }
+  | { kind: 'UpToDate' }
+  | { kind: 'Available'; version: string }
+  | { kind: 'Downloading'; pct: number }
+  | { kind: 'Ready'; version: string }
+  | { kind: 'Failed'; message: string }
+
+export interface Settings {
+  autoNext: boolean
+  rate: number
+  miniOnMinimize: boolean
+  panelOpen: boolean
+  volume: number
+  muted: boolean
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  autoNext: true,
+  rate: 1,
+  miniOnMinimize: false,
+  panelOpen: true,
+  volume: 1,
+  muted: false
+}
+
+export type MediaKey = 'playpause' | 'next' | 'prev'
+
+export interface ConnectResult {
+  found: boolean
+  seriesCount: number
+}
+
+export interface A7Api {
+  home(): Promise<SeriesCard[]>
+  series(id: number): Promise<SeriesDetail>
+  search(q: string): Promise<SeriesCard[]>
+  ytCatalog(): Promise<SeriesCard[]>
+  video(playId: number): Promise<VideoInfo>
+  /** YouTube episode: videoId -> embed page URL to load in a <webview>/iframe. */
+  ytEmbed(videoId: string, start?: number): Promise<string>
+  history: {
+    get(): Promise<History>
+    progress(slug: string, patch: ProgressPatch): Promise<void>
+    markWatched(slug: string, ep: number): Promise<void>
+    setSkip(slug: string, introEnd: number | null, outroSkip: number | null): Promise<void>
+    remove(slug: string): Promise<void>
+  }
+  onHistory(cb: (h: History) => void): () => void
+  sync: {
+    connect(token: string): Promise<ConnectResult>
+    disconnect(): Promise<void>
+    pull(): Promise<void>
+    state(): Promise<SyncState>
+  }
+  onSync(cb: (s: SyncState) => void): () => void
+  settings: {
+    get(): Promise<Settings>
+    set(partial: Partial<Settings>): Promise<Settings>
+  }
+  update: {
+    check(): Promise<void>
+    install(): Promise<void>
+    state(): Promise<UpdateState>
+  }
+  onUpdate(cb: (s: UpdateState) => void): () => void
+  win: {
+    mini(on: boolean): Promise<void>
+    pin(on: boolean): Promise<void>
+    fullscreen(on?: boolean): Promise<boolean>
+  }
+  onMediaKey(cb: (k: MediaKey) => void): () => void
+  appVersion(): string
+}

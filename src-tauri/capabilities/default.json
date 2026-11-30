@@ -1,0 +1,42 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "main window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "updater:default",
+    "process:allow-restart",
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-unregister",
+    "allow-home",
+    "allow-series",
+    "allow-search",
+    "allow-yt-catalog",
+    "allow-video",
+    "allow-history-get",
+    "allow-history-progress",
+    "allow-history-mark-watched",
+    "allow-history-set-skip",
+    "allow-history-remove",
+    "allow-sync-connect",
+    "allow-sync-disconnect",
+    "allow-sync-pull",
+    "allow-sync-state",
+    "allow-settings-get",
+    "allow-settings-set",
+    "allow-update-check",
+    "allow-update-install",
+    "allow-update-state",
+    "allow-app-version",
+    "allow-win-pin",
+    "allow-win-fullscreen",
+    "allow-win-mini",
+    "allow-debug-log",
+    "allow-debug-autotest",
+    "allow-debug-exit"
+  ]
+}

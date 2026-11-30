@@ -1,0 +1,233 @@
+pub mod cf;
+pub mod client;
+pub mod commands;
+pub mod error;
+pub mod gist;
+pub mod history;
+pub mod net;
+pub mod parsers;
+pub mod selftest;
+pub mod store;
+pub mod videoproto;
+pub mod ytcatalog;
+
+use commands::{AppState, MiniState, UpdateInner, UpdateState};
+use std::sync::{Arc, Mutex};
+use tauri::{Emitter, Manager, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// WebView2 flags: Tauri's defaults plus autoplay without a gesture (next episode starts by itself).
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
+/// Debug builds also open a CDP port so the page can be inspected / scripted from outside.
+fn browser_args() -> String {
+    if cfg!(debug_assertions) {
+        format!("{BROWSER_ARGS} --remote-debugging-port=9222")
+    } else {
+        BROWSER_ARGS.to_string()
+    }
+}
+
+#[cfg(windows)]
+fn attach_console() {
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+#[cfg(not(windows))]
+fn attach_console() {}
+
+pub fn run() {
+    let selftest = std::env::args().any(|a| a == "--selftest");
+    if selftest {
+        attach_console();
+    }
+
+    let net = net::Net::new();
+    let net_for_proto = net.clone();
+
+    let mut builder = tauri::Builder::default();
+    if !selftest {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }));
+    }
+
+    let app = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let key = match shortcut.key {
+                        Code::MediaPlayPause => "playpause",
+                        Code::MediaTrackNext => "next",
+                        Code::MediaTrackPrevious => "prev",
+                        _ => return,
+                    };
+                    let _ = app.emit("mediakey", key);
+                })
+                .build(),
+        )
+        .register_asynchronous_uri_scheme_protocol(videoproto::SCHEME, move |_ctx, request, responder| {
+            let net = net_for_proto.clone();
+            tauri::async_runtime::spawn(async move {
+                let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+                let r = videoproto::handle(&net, request.method().as_str(), request.uri().path(), request.uri().query(), range.as_deref()).await;
+                let mut b = tauri::http::Response::builder().status(r.status);
+                for (k, v) in &r.headers {
+                    b = b.header(*k, v.as_str());
+                }
+                let resp = b.body(r.body).unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+                responder.respond(resp);
+            });
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir).ok();
+
+            let yt = Arc::new(ytcatalog::YtCatalog::new(Some(dir.join("youtube.json"))));
+            let client = client::Client::new(net.clone(), yt.clone());
+            client.set_cf(cf::make(handle.clone(), net.clone()));
+            let store = Arc::new(store::HistoryStore::new(dir.join("history.json")));
+            let secrets: Arc<dyn store::Secrets> = Arc::new(store::KeyringSecrets::new());
+            let gist = gist::GistSync::new(store.clone(), secrets, net.client.clone());
+
+            // history changes -> UI event + (throttled / immediate) gist push
+            {
+                let h = handle.clone();
+                let g = gist.clone();
+                store.set_listener(Arc::new(move |hist, push| {
+                    let _ = h.emit("history", hist);
+                    if let Some(now) = push {
+                        g.schedule_push(now);
+                    }
+                }));
+            }
+            {
+                let h = handle.clone();
+                gist.set_listener(Arc::new(move |s| {
+                    let _ = h.emit("sync", s);
+                }));
+            }
+
+            app.manage(AppState {
+                net: net.clone(),
+                client: client.clone(),
+                yt: yt.clone(),
+                store: store.clone(),
+                settings: store::SettingsStore::new(dir.join("settings.json")),
+                gist: gist.clone(),
+                update: Mutex::new(UpdateInner { state: UpdateState::Idle, pending: None }),
+                mini: Mutex::new(MiniState::default()),
+            });
+
+            // refresh the YouTube catalog and pull the gist in the background
+            {
+                let (yt, net, gist) = (yt.clone(), net.clone(), gist.clone());
+                tauri::async_runtime::spawn(async move {
+                    yt.refresh(&net).await;
+                    let _ = gist.pull().await;
+                });
+            }
+
+            if selftest {
+                tauri::async_runtime::spawn(async move {
+                    let code = selftest::run(handle, client, yt, net).await;
+                    std::process::exit(code);
+                });
+                return Ok(());
+            }
+
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Anime Seven")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(960.0, 600.0)
+                .theme(Some(Theme::Dark))
+                .decorations(true)
+                .additional_browser_args(&browser_args())
+                .build()?;
+
+            // media keys (best effort: another app may own them)
+            for code in [Code::MediaPlayPause, Code::MediaTrackNext, Code::MediaTrackPrevious] {
+                let _ = app.global_shortcut().register(Shortcut::new(None, code));
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            let app = window.app_handle();
+            match event {
+                WindowEvent::Resized(_) => {
+                    // "minimize to mini player"
+                    if window.is_minimized().unwrap_or(false) {
+                        let st = app.state::<AppState>();
+                        let active = st.mini.lock().unwrap().active;
+                        if !active && st.settings.get().mini_on_minimize {
+                            let _ = window.unminimize();
+                            commands::set_mini(app, true);
+                        }
+                    }
+                }
+                WindowEvent::CloseRequested { .. } => {
+                    // leave mini mode first so window-state saves the normal bounds
+                    if app.state::<AppState>().mini.lock().unwrap().active {
+                        commands::set_mini(app, false);
+                    }
+                }
+                _ => {}
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::home,
+            commands::series,
+            commands::search,
+            commands::yt_catalog,
+            commands::video,
+            commands::history_get,
+            commands::history_progress,
+            commands::history_mark_watched,
+            commands::history_set_skip,
+            commands::history_remove,
+            commands::sync_connect,
+            commands::sync_disconnect,
+            commands::sync_pull,
+            commands::sync_state,
+            commands::settings_get,
+            commands::settings_set,
+            commands::update_check,
+            commands::update_install,
+            commands::update_state,
+            commands::app_version,
+            commands::win_pin,
+            commands::win_fullscreen,
+            commands::win_mini,
+            commands::cf_report,
+            commands::debug_log,
+            commands::debug_autotest,
+            commands::debug_exit,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(move |_app, event| {
+        // --selftest has no main window: closing the Cloudflare window must not end the process
+        if let tauri::RunEvent::ExitRequested { api, code: None, .. } = event {
+            if selftest {
+                api.prevent_exit();
+            }
+        }
+    });
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-win-pin"
+description = "Enables the win_pin command without any pre-configured scope."
+commands.allow = ["win_pin"]
+
+[[permission]]
+identifier = "deny-win-pin"
+description = "Denies the win_pin command without any pre-configured scope."
+commands.deny = ["win_pin"]
