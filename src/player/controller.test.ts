@@ -65,7 +65,7 @@ describe('PlayerController', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('loads, skips the intro with a toast, then ED -> countdown -> next episode in place', async () => {
+  it('loads, offers OP skip (click seeks), ED -> manual card, ended -> 10 s countdown -> next episode', async () => {
     const { a7, calls } = makeA7()
     const eng = new FakeEngine()
     const changed: number[] = []
@@ -83,10 +83,14 @@ describe('PlayerController', () => {
     expect(calls.video).toContain(103) // prefetch of the next episode
     expect(calls.video.filter((x) => x === 103)).toHaveLength(1)
 
-    // OP skip
+    // OP: offered, not auto-skipped
+    expect(eng.seeks).toEqual([])
+    expect(s.pill?.text).toBe('กำลังเล่น OP')
+    expect(s.pill?.action).toEqual({ kind: 'skipIntro', label: 'ข้าม OP', toSec: 140 })
+    c.onPillAction(s.pill!)
     expect(eng.seeks).toEqual([140])
-    expect(s.pill?.text).toBe('ข้าม OP ไปที่ 2:20 แล้ว')
-    expect(s.pill?.action).toBe('undoSkip')
+    expect(c.getSnapshot().pill?.text).toBe('ข้าม OP → 2:20')
+    expect(c.getSnapshot().pill?.action).toBeUndefined()
 
     // play into the ED zone (thr = 1260 - 180 = 1080)
     eng.snap.pos = 1079
@@ -95,8 +99,23 @@ describe('PlayerController', () => {
     await vi.advanceTimersByTimeAsync(250)
     s = c.getSnapshot()
     expect(s.upNext?.ep).toBe(3)
+    expect(s.upNext?.manual).toBe(true)
 
-    await vi.advanceTimersByTimeAsync(3100)
+    // manual card: no auto switch however long we wait
+    await vi.advanceTimersByTimeAsync(15000)
+    await flush()
+    expect(c.getSnapshot().ep).toBe(2)
+    expect(c.getSnapshot().upNext?.manual).toBe(true)
+
+    // real end replaces it with the countdown (10 s)
+    eng.snap.ended = true
+    eng.snap.pos = 1260
+    await vi.advanceTimersByTimeAsync(300)
+    expect(c.getSnapshot().upNext?.manual).toBe(false)
+    await vi.advanceTimersByTimeAsync(9000)
+    await flush()
+    expect(c.getSnapshot().ep).toBe(2)
+    await vi.advanceTimersByTimeAsync(1500)
     await flush()
     s = c.getSnapshot()
     expect(s.upNext).toBeNull()
@@ -109,7 +128,7 @@ describe('PlayerController', () => {
     c.destroy()
   })
 
-  it('Esc/"ดูเครดิต" cancels the countdown and ended does not fire it again', async () => {
+  it('Esc/"ดูต่อ" cancels the ED card; the real end still starts the countdown', async () => {
     const { a7 } = makeA7()
     const eng = new FakeEngine()
     const c = new PlayerController(a7, eng, props({ skip: { introEnd: 0, outroSkip: 180 } }))
@@ -119,15 +138,18 @@ describe('PlayerController', () => {
     await vi.advanceTimersByTimeAsync(250)
     eng.snap.pos = 1081
     await vi.advanceTimersByTimeAsync(250)
-    expect(c.getSnapshot().upNext).not.toBeNull()
+    expect(c.getSnapshot().upNext?.manual).toBe(true)
     c.cancelUpNext()
     expect(c.getSnapshot().upNext).toBeNull()
-    await vi.advanceTimersByTimeAsync(4000)
+    await vi.advanceTimersByTimeAsync(15000)
     expect(c.getSnapshot().ep).toBe(2)
     eng.snap.ended = true
     eng.snap.pos = 1260
     await vi.advanceTimersByTimeAsync(500)
-    expect(c.getSnapshot().upNext).toBeNull()
+    expect(c.getSnapshot().upNext?.manual).toBe(false)
+    await vi.advanceTimersByTimeAsync(10500)
+    await flush()
+    expect(c.getSnapshot().ep).toBe(3)
     c.destroy()
   })
 
@@ -172,9 +194,10 @@ describe('PlayerController', () => {
       expect(c.getSnapshot().introEnd).toBe(190)
       eng.snap.pos = 100.5
       await vi.advanceTimersByTimeAsync(250)
+      expect(eng.seeks).toEqual([]) // offered only
+      expect(c.getSnapshot().pill?.action).toEqual({ kind: 'skipIntro', label: 'ข้าม OP', toSec: 190 })
+      expect(c.triggerPillAction()).toBe(true) // Enter key
       expect(eng.seeks).toEqual([190])
-      c.onPillAction(c.getSnapshot().pill!)
-      expect(eng.seeks).toEqual([190, 100]) // undo returns to the OP start
       c.destroy()
     })
 
@@ -198,6 +221,7 @@ describe('PlayerController', () => {
       eng.snap.pos = 1171
       await vi.advanceTimersByTimeAsync(250)
       expect(c.getSnapshot().upNext?.ep).toBe(3)
+      expect(c.getSnapshot().upNext?.manual).toBe(true)
       c.destroy()
     })
 
@@ -215,6 +239,7 @@ describe('PlayerController', () => {
       eng.snap.ended = true
       await vi.advanceTimersByTimeAsync(300)
       expect(c.getSnapshot().upNext?.ep).toBe(3)
+      expect(c.getSnapshot().upNext?.manual).toBe(false)
       c.destroy()
     })
 
@@ -224,7 +249,8 @@ describe('PlayerController', () => {
       const c = new PlayerController(a7, eng, yt({}))
       void c.start()
       await vi.advanceTimersByTimeAsync(300)
-      expect(eng.seeks).toEqual([140])
+      expect(eng.seeks).toEqual([])
+      expect(c.getSnapshot().pill?.action?.toSec).toBe(140)
       expect(c.getSnapshot().introStart).toBe(0)
       c.destroy()
     })

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
 import { Check, Keyboard, LoaderCircle, RefreshCw, TriangleAlert, X, ArrowLeft } from 'lucide-react'
 import { formatTime, seekSegments } from './format'
-import type { PlayerController, PlayerEpisode, UiState } from './controller'
+import { UP_NEXT_MS, type PlayerController, type PlayerEpisode, type UiState } from './controller'
 import type { ThumbCue } from './vtt'
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
@@ -175,7 +175,23 @@ export function NextCard({ ui, episodes, ctl }: { ui: UiState; episodes: PlayerE
   const up = ui.upNext
   if (!up) return null
   const e = episodes.find((x) => x.ep === up.ep)
-  const left = Math.max(1, Math.ceil((1 - up.progress) * 3))
+  const left = Math.max(1, Math.ceil((1 - up.progress) * (UP_NEXT_MS / 1000)))
+  if (up.manual) {
+    return (
+      <div className="nextcard" role="alertdialog" aria-label="ตอนถัดไป">
+        <div className="th" style={e?.thumb ? { backgroundImage: `url("${e.thumb}")` } : undefined} />
+        <div className="tx">
+          <small>ถึงช่วง ED แล้ว</small>
+          <b>ตอนที่ {up.ep}</b>
+          <span>ข้าม ED + ตัวอย่างตอนหน้า</span>
+          <div className="a">
+            <button className="btn sm ghost" onClick={() => ctl.cancelUpNext()}>ดูต่อ</button>
+            <button className="btn sm" autoFocus onClick={() => ctl.playUpNextNow()}>ตอนถัดไป</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="nextcard" role="alertdialog" aria-label="ตอนถัดไป">
       <div className="th" style={e?.thumb ? { backgroundImage: `url("${e.thumb}")` } : undefined}>
@@ -249,6 +265,7 @@ const KEYS: Array<[string, string[]]> = [
   ['เล่น / หยุด', ['Space']],
   ['ถอย / เดินหน้า 10 วิ', ['←', '→']],
   ['ข้าม 85 วิ (OP ที่ไม่ได้ตั้ง)', ['S']],
+  ['ข้าม OP (ตอนปุ่มขึ้น)', ['Enter']],
   ['เสียง เบา / ดัง', ['↓', '↑']],
   ['ตอนถัดไป', ['N']],
   ['ปิดเสียง', ['M']],

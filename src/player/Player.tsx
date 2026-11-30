@@ -172,6 +172,9 @@ export function Player(props: PlayerProps) {
           ctl.seekBy(85)
           ctl.flash('+85 วิ')
           break
+        case 'Enter':
+          if (!ctl.triggerPillAction()) handled = false
+          break
         case 'n': case 'N': ctl.next(); break
         case 'p': case 'P': ctl.prev(); break
         case 'b': case 'B':
@@ -436,9 +439,9 @@ export function Player(props: PlayerProps) {
             <div className="ptoast" role="status">
               <Scissors size={16} style={{ color: 'var(--op)' }} />
               <span>{ui.pill.text}</span>
-              {ui.pill.action === 'undoSkip' && (
+              {ui.pill.action && (
                 <button className="btn sec" onClick={() => ctl?.onPillAction(ui.pill!)}>
-                  <Undo2 size={14} />ย้อนกลับ
+                  {ui.pill.action.label}
                 </button>
               )}
             </div>

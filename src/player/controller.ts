@@ -40,10 +40,16 @@ export interface PlayerProps {
 
 export type Phase = 'loading' | 'ready' | 'error'
 
+export interface PillAction {
+  kind: 'skipIntro'
+  label: string
+  toSec: number
+}
+
 export interface Pill {
   id: number
   text: string
-  action?: 'undoSkip'
+  action?: PillAction
 }
 
 export interface UiState {
@@ -75,7 +81,8 @@ export interface UiState {
   outroSkip: number
   pill: Pill | null
   osd: { id: number; text: string } | null
-  upNext: { ep: number; progress: number } | null
+  /** manual = ED offer (user must confirm); otherwise a real-end countdown. */
+  upNext: { ep: number; progress: number; manual: boolean } | null
   poster: string | null
   hasPreview: boolean
   watched: number[]
@@ -83,7 +90,7 @@ export interface UiState {
   prefetchedEp: number | null
 }
 
-export const UP_NEXT_MS = 3000
+export const UP_NEXT_MS = 10000
 const SAVE_EVERY_MS = 5000
 const TICK_MS = 250
 
@@ -359,11 +366,12 @@ export class PlayerController {
     if (a.kind === 'SeekTo') {
       this.engine.seek(a.sec)
       this.set({ pos: a.sec })
-      if (a.reason === 'SkipIntro') this.showSkipToast(a.sec)
-    } else if (a.kind === 'ShowSkipIntroToast') {
-      this.showSkipToast(this.state.introEnd)
+    } else if (a.kind === 'OfferSkipIntro') {
+      this.offerSkipIntro(a.toSec, snap.pos)
+    } else if (a.kind === 'OfferNext') {
+      this.offerNext()
     } else if (a.kind === 'NextEpisode') {
-      this.onNextReached()
+      this.startCountdown()
     }
     const now = performance.now()
     if (now - this.lastSaveAt >= SAVE_EVERY_MS) {
@@ -409,12 +417,20 @@ export class PlayerController {
     const ep = this.state.ep
     this.writeWatched(ep)
     this.writeProgress(ep, { done: true })
-    if (this.skip.onEnded().kind === 'NextEpisode') this.onNextReached()
+    if (this.skip.onEnded().kind === 'NextEpisode') this.startCountdown()
   }
 
   // ------------------------------------------------------------ next episode
 
-  private onNextReached(): void {
+  /** ED threshold: show a card the user must confirm (no countdown, no auto switch). */
+  private offerNext(): void {
+    const n = this.state.nextEp
+    if (n == null || this.state.upNext) return
+    this.set({ upNext: { ep: n, progress: 0, manual: true } })
+  }
+
+  /** Real end of the episode: automatic countdown, then switch. Replaces a manual card. */
+  private startCountdown(): void {
     const n = this.state.nextEp
     if (n == null) {
       this.showPill('ตอนล่าสุดแล้ว', undefined, 3000)
@@ -425,7 +441,7 @@ export class PlayerController {
     const t0 = performance.now()
     const step = () => {
       const f = Math.min(1, (performance.now() - t0) / UP_NEXT_MS)
-      this.set({ upNext: { ep: n, progress: f } })
+      this.set({ upNext: { ep: n, progress: f, manual: false } })
       if (f >= 1) {
         window.clearInterval(this.upNextTimer)
         this.upNextTimer = undefined
@@ -436,7 +452,7 @@ export class PlayerController {
     this.upNextTimer = window.setInterval(step, 50)
   }
 
-  /** "ดูเครดิต" / Esc: drop the countdown and keep playing to the end. */
+  /** "ดูต่อ" / "ดูเครดิต" / Esc: drop the card / countdown and keep playing. */
   cancelUpNext(): void {
     window.clearInterval(this.upNextTimer)
     this.upNextTimer = undefined
@@ -542,8 +558,20 @@ export class PlayerController {
   }
 
   onPillAction(p: Pill): void {
-    if (p.action === 'undoSkip') this.seekTo(this.state.introStart)
-    this.dismissPill(p.id)
+    const a = p.action
+    if (!a) return
+    if (a.kind === 'skipIntro') {
+      this.seekTo(a.toSec)
+      this.showPill(`ข้าม OP → ${formatTime(a.toSec)}`, undefined, 2000)
+    }
+  }
+
+  /** Keyboard shortcut: run the visible pill's action (if any). Returns whether something ran. */
+  triggerPillAction(): boolean {
+    const p = this.state.pill
+    if (!p?.action) return false
+    this.onPillAction(p)
+    return true
   }
 
   /** Short on-screen feedback for keyboard actions. */
@@ -556,8 +584,11 @@ export class PlayerController {
     }, 900)
   }
 
-  private showSkipToast(toSec: number): void {
-    this.showPill(`ข้าม OP ไปที่ ${formatTime(toSec)} แล้ว`, 'undoSkip', 4000)
+  /** OP reached: offer a skip button until the OP ends (no auto seek). */
+  private offerSkipIntro(toSec: number, pos: number): void {
+    const rate = this.state.rate > 0 ? this.state.rate : 1
+    const ms = Math.min(120000, Math.max(3000, ((toSec - pos) / rate) * 1000))
+    this.showPill('กำลังเล่น OP', { kind: 'skipIntro', label: 'ข้าม OP', toSec }, ms)
   }
 
   private showPill(text: string, action: Pill['action'], ms: number): void {

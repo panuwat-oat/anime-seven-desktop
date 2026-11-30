@@ -23,19 +23,19 @@ describe('SkipController', () => {
     expect(new SkipController(0, 140, 180, 100).onTick(0, DUR, true).kind).not.toBe('Resume')
     // resume <= introEnd: falls through to intro skip instead
     const c = new SkipController(0, 140, 180, 100)
-    expect(c.onTick(0, DUR, true)).toEqual({ kind: 'SeekTo', sec: 140, reason: 'SkipIntro' })
+    expect(c.onTick(0, DUR, true)).toEqual({ kind: 'OfferSkipIntro', toSec: 140 })
     // resume within 30 s of the end is ignored
     const d = new SkipController(0, 140, 180, DUR - 10)
-    expect(d.onTick(0, DUR, true)).toEqual({ kind: 'SeekTo', sec: 140, reason: 'SkipIntro' })
+    expect(d.onTick(0, DUR, true)).toEqual({ kind: 'OfferSkipIntro', toSec: 140 })
     // already at the resume position (<5 s away)
     const e = new SkipController(0, 140, 180, 600)
     expect(e.onTick(598, DUR, true)).toEqual(NONE)
   })
 
-  it('skips the intro once', () => {
+  it('offers the intro skip once (no seek)', () => {
     const c = new SkipController(0, 140, 180, 0)
-    expect(c.onTick(3, DUR, true)).toEqual({ kind: 'SeekTo', sec: 140, reason: 'SkipIntro' })
-    expect(c.onTick(3, DUR, true)).toEqual(NONE) // user goes back: no second skip
+    expect(c.onTick(3, DUR, true)).toEqual({ kind: 'OfferSkipIntro', toSec: 140 })
+    expect(c.onTick(4, DUR, true)).toEqual(NONE) // offered once only
     expect(c.onTick(5, DUR, true)).toEqual(NONE)
   })
 
@@ -47,12 +47,12 @@ describe('SkipController', () => {
     expect(new SkipController(0, 140, 180, 0).onTick(3, 190, true)).toEqual(NONE) // dur <= introEnd + 60
   })
 
-  it('fires NextEpisode when playback crosses duration - outroSkip', () => {
+  it('offers next episode (OfferNext) when playback crosses duration - outroSkip', () => {
     const c = new SkipController(0, 140, 180, 0)
     c.onTick(3, DUR, true) // intro skip
     c.onTick(1000, DUR, true)
     c.onTick(1079, DUR, true)
-    expect(c.onTick(1080.4, DUR, true)).toEqual({ kind: 'NextEpisode' }) // thr = 1080
+    expect(c.onTick(1080.4, DUR, true)).toEqual({ kind: 'OfferNext' }) // thr = 1080
   })
 
   it('does not fire on a seek into the ED zone, when paused, or for short clips', () => {
@@ -70,12 +70,13 @@ describe('SkipController', () => {
     expect(short.onTick(421, 600, true)).toEqual(NONE)
   })
 
-  it('NextEpisode fires only once (outro) and onEnded after it is a no-op', () => {
+  it('OfferNext fires only once; onEnded after it still gives NextEpisode (once)', () => {
     const c = new SkipController(0, 140, 180, 0)
     c.onTick(200, DUR, true)
     c.onTick(1079, DUR, true)
-    expect(c.onTick(1081, DUR, true)).toEqual({ kind: 'NextEpisode' })
+    expect(c.onTick(1081, DUR, true)).toEqual({ kind: 'OfferNext' })
     expect(c.onTick(1082, DUR, true)).toEqual(NONE)
+    expect(c.onEnded()).toEqual({ kind: 'NextEpisode' })
     expect(c.onEnded()).toEqual(NONE)
   })
 
@@ -89,7 +90,7 @@ describe('SkipController', () => {
     const c = new SkipController(95, 184, 85, 0)
     expect(c.onTick(1, DUR, true)).toEqual(NONE)
     expect(c.onTick(94.5, DUR, true)).toEqual(NONE)
-    expect(c.onTick(95.2, DUR, true)).toEqual({ kind: 'SeekTo', sec: 184, reason: 'SkipIntro' })
+    expect(c.onTick(95.2, DUR, true)).toEqual({ kind: 'OfferSkipIntro', toSec: 184 })
     expect(c.onTick(100, DUR, true)).toEqual(NONE)
   })
 
@@ -98,7 +99,7 @@ describe('SkipController', () => {
     c.onTick(3, DUR, true)
     c.onEnded()
     c.reset(0, 100, 60, 0)
-    expect(c.onTick(2, DUR, true)).toEqual({ kind: 'SeekTo', sec: 100, reason: 'SkipIntro' })
+    expect(c.onTick(2, DUR, true)).toEqual({ kind: 'OfferSkipIntro', toSec: 100 })
     expect(c.onEnded()).toEqual({ kind: 'NextEpisode' })
   })
 })
