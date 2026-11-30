@@ -22,3 +22,16 @@ describe('yt posters', () => {
     expect(posterFor(w, undefined, [])).toBe('p.jpg')
   })
 })
+
+describe('4hd history entries', () => {
+  const hd = { id: 2000000, url: 'https://4hd.me/tvshows/the-mentalist/', title: 'The Mentalist', fullTitle: '', posterUrl: 'https://4hd.me/p.jpg', dub: true, sub: false, episodeRangeText: '', slug: '4hd-the-mentalist' } as SeriesCard
+  it('maps a 4hd-* slug to its catalog id whatever seriesUrl says, and uses the catalog poster', () => {
+    const h = { '4hd-the-mentalist': { title: 'The Mentalist', ep: 3, seriesUrl: hd.url, updated: 2 }, 'yt-dr-stone': { ep: 1, updated: 1 } }
+    const entries = buildEntries(h, [card, hd])
+    expect(entries.map((e) => [e.slug, e.seriesId])).toEqual([['4hd-the-mentalist', 2000000], ['yt-dr-stone', 1000000]])
+    expect(posterFor(entries[0], undefined, [card, hd])).toBe('https://4hd.me/p.jpg')
+    // not in the catalog (yet): no series id, no poster guess from another series
+    const [lone] = buildEntries({ '4hd-x': { seriesUrl: 'https://www.anime-seven.com/3113/', updated: 1 } }, [card, hd])
+    expect(lone.seriesId).toBeNull()
+  })
+})

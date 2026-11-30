@@ -36,6 +36,9 @@ src-tauri/src/
   parsers.rs        port of data/Parsers.kt
   client.rs         port of data/AnimeSevenClient.kt
   ytcatalog.rs      port of data/YtCatalog.kt (bundled resources/youtube.json + refresh from raw GitHub HEAD)
+  fourhd.rs         4hd.me Western series, Thai dub (ids 2_000_000+, slug 4hd-<key>): bundled resources/4hd.json + refresh,
+                    show page -> seasons/episodes, episode -> master.m3u8 in 5 calls (packer unpack). Token is bound to
+                    net::FOURHD_UA, so videoproto proxies *.plasmacdn.com with that same UA (no PNG strip, no Referer)
   history.rs        port of sync/History.kt (byte-compatible gist JSON; whole numbers printed without .0)
   store.rs          history.json + settings.json in the app data dir
   gist.rs           port of sync/GistSync.kt (30 s throttle, immediate push on end/delete/skip)
@@ -84,6 +87,8 @@ home(): Promise<SeriesCard[]>
 series(id: number): Promise<SeriesDetail>
 search(q: string): Promise<SeriesCard[]>
 ytCatalog(): Promise<SeriesCard[]>                     // YouTube dub row on home
+hdCatalog(): Promise<SeriesCard[]>                     // 4hd.me row on home ("ซีรีส์ฝรั่ง พากย์ไทย")
+video4hd(url: string): Promise<VideoInfo>              // 4hd episode page URL -> a7v:// master playlist (fresh every call)
 video(playId: number): Promise<{ src: string; poster?: string; previewVtt?: string }> // src via a7v scheme
 history.get(): Promise<Record<string, HistRecord>>
 history.progress(slug, patch): Promise<void>           // pos/dur/ep/url/title/seriesUrl/poster

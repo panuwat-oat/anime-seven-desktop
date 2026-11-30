@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowLeft, Gauge, List, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Pin, PinOff, Play, RotateCcw,
+  ArrowLeft, Gauge, Languages, List, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Pin, PinOff, Play, RotateCcw,
   RotateCw, Scissors, SkipForward, Undo2, Volume1, Volume2, VolumeX, X
 } from 'lucide-react'
 import { PlayerController, INITIAL_UI, type PlayerProps } from './controller'
@@ -36,6 +36,7 @@ export function Player(props: PlayerProps) {
   const [fs, setFs] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
   const [rateMenu, setRateMenu] = useState(false)
+  const [audioMenu, setAudioMenu] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [fsHint, setFsHint] = useState(false)
   const [width, setWidth] = useState(1280)
@@ -200,6 +201,7 @@ export function Player(props: PlayerProps) {
           if (s.upNext) ctl.cancelUpNext()
           else if (shortcuts) setShortcuts(false)
           else if (rateMenu) setRateMenu(false)
+          else if (audioMenu) setAudioMenu(false)
           else if (fs) void toggleFs(false)
           else handled = false
           break
@@ -213,7 +215,7 @@ export function Player(props: PlayerProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [ctl, fs, shortcuts, rateMenu, toggleFs, toggleMini, poke])
+  }, [ctl, fs, shortcuts, rateMenu, audioMenu, toggleFs, toggleMini, poke])
 
   // ---- global media keys (work while the app is in the background)
   useEffect(() => {
@@ -227,13 +229,15 @@ export function Player(props: PlayerProps) {
 
   // close the speed menu on outside click
   useEffect(() => {
-    if (!rateMenu) return
+    if (!rateMenu && !audioMenu) return
     const close = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest('.rate-wrap')) setRateMenu(false)
+      const inside = (e.target as HTMLElement).closest<HTMLElement>('.rate-wrap')?.dataset.menu
+      if (inside !== 'rate') setRateMenu(false)
+      if (inside !== 'audio') setAudioMenu(false)
     }
     window.addEventListener('mousedown', close)
     return () => window.removeEventListener('mousedown', close)
-  }, [rateMenu])
+  }, [rateMenu, audioMenu])
 
   // single click = play/pause, double click = fullscreen (single click delayed so a double does not toggle twice)
   const onSurfaceClick = () => {
@@ -252,7 +256,7 @@ export function Player(props: PlayerProps) {
     if (b && e.detail > 0) window.setTimeout(() => b.blur(), 0)
   }
 
-  const hideControls = !active && ui.playing && !rateMenu && !dragging && !shortcuts && !ui.upNext
+  const hideControls = !active && ui.playing && !rateMenu && !audioMenu && !dragging && !shortcuts && !ui.upNext
   const ready = ui.phase === 'ready'
   const ad = ui.adShowing
   const title = ui.seriesTitle || props.title
@@ -351,12 +355,50 @@ export function Player(props: PlayerProps) {
                     <button className="chip ed" onClick={() => ctl?.markEdStart()} title="ตั้งจุด ED เริ่ม (E)">
                       <Scissors size={14} />ED เริ่ม
                     </button>
-                    <div className="rate-wrap">
+                    {ui.audioTracks.length > 1 && (
+                      <div className="rate-wrap" data-menu="audio">
+                        <button
+                          className="chip"
+                          aria-haspopup="menu"
+                          aria-expanded={audioMenu}
+                          aria-label="ภาษาเสียง"
+                          title="ภาษาเสียง"
+                          onClick={() => {
+                            setRateMenu(false)
+                            setAudioMenu((v) => !v)
+                          }}
+                        >
+                          <Languages size={14} />{ui.audioTracks.find((t) => t.id === ui.audioTrack)?.name ?? 'เสียง'}
+                        </button>
+                        {audioMenu && (
+                          <div className="menu" role="menu" aria-label="ภาษาเสียง">
+                            {ui.audioTracks.map((t) => (
+                              <button
+                                key={t.id}
+                                role="menuitemradio"
+                                aria-checked={t.id === ui.audioTrack}
+                                className={t.id === ui.audioTrack ? 'on' : ''}
+                                onClick={() => {
+                                  ctl?.setAudioTrack(t.id)
+                                  setAudioMenu(false)
+                                }}
+                              >
+                                {t.name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <div className="rate-wrap" data-menu="rate">
                       <button
                         className="chip"
                         aria-haspopup="menu"
                         aria-expanded={rateMenu}
-                        onClick={() => setRateMenu((v) => !v)}
+                        onClick={() => {
+                          setAudioMenu(false)
+                          setRateMenu((v) => !v)
+                        }}
                       >
                         <Gauge size={14} />{formatRate(ui.rate)}
                       </button>

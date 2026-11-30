@@ -3,7 +3,7 @@ import { Cloud, List, Play, Scissors, Search, Trash2 } from 'lucide-react'
 import type { SeriesCard, SeriesDetail } from '../shared-types'
 import { useAppData } from '../hooks/appData'
 import { useNav } from '../hooks/nav'
-import { buildEntries, cardSubtitle, epOf, isYtSlug, langText, posterFor, ytSlug, type Entry } from '../lib/entries'
+import { buildEntries, cardSubtitle, epOf, isCatalogSlug, isHdSlug, langText, posterFor, ytSlug, type Entry } from '../lib/entries'
 import { errorText, fmtTime, skipFor } from '../lib/format'
 import { epName, progressOf, resumeTarget } from '../lib/resume'
 import { fetchSeries, peekSeries, useWarmSeries } from '../lib/seriesCache'
@@ -16,6 +16,8 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
   const nav = useNav()
   const [yt, setYt] = useState<SeriesCard[] | null>(null)
   const [ytErr, setYtErr] = useState<unknown>(null)
+  const [hd, setHd] = useState<SeriesCard[] | null>(null)
+  const [hdErr, setHdErr] = useState<unknown>(null)
   const [web, setWeb] = useState<{ cards?: SeriesCard[]; error?: unknown } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; entry: Entry } | null>(null)
   const [skipFor_, setSkipFor] = useState<Entry | null>(null)
@@ -29,8 +31,19 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
   }, [])
   useEffect(loadYt, [loadYt])
 
-  const entries = useMemo(() => buildEntries(history, yt ?? []), [history, yt])
-  useWarmSeries(entries.slice(0, 12).map((e) => e.seriesId).filter((n): n is number => n !== null))
+  const loadHd = useCallback(() => {
+    setHdErr(null)
+    window.a7.hdCatalog().then(setHd).catch((e) => {
+      setHd([])
+      setHdErr(e)
+    })
+  }, [])
+  useEffect(loadHd, [loadHd])
+
+  const catalog = useMemo(() => [...(yt ?? []), ...(hd ?? [])], [yt, hd])
+  const entries = useMemo(() => buildEntries(history, catalog), [history, catalog])
+  // catalog cards show the season count, which only the live show page knows
+  useWarmSeries([...entries.slice(0, 12).map((e) => e.seriesId), ...(hd ?? []).map((c) => c.id)].filter((n): n is number => n !== null))
 
   const empty = historyReady && entries.length === 0
   const loadWeb = useCallback(() => {
@@ -58,8 +71,8 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
   }
 
   const hero = entries[0]
-  const heroIsYt = hero ? isYtSlug(hero.slug) : false
-  const watching = entries.filter((e, i) => i > 0 && !isYtSlug(e.slug))
+  const heroSource = !hero ? undefined : isHdSlug(hero.slug) ? '4hd.me' : isCatalogSlug(hero.slug) ? 'YouTube' : undefined
+  const watching = entries.filter((e, i) => i > 0 && !isCatalogSlug(e.slug))
 
   const openMenu = (ev: React.MouseEvent, entry: Entry) => {
     ev.preventDefault()
@@ -86,13 +99,13 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
         </div>
       ) : (
         <>
-          {hero && <Hero entry={hero} yt={yt ?? []} isYt={!!heroIsYt} onPlay={() => void play(hero)} onOpen={() => openSeries(hero)} onMenu={(ev) => openMenu(ev, hero)} />}
+          {hero && <Hero entry={hero} yt={catalog} source={heroSource} onPlay={() => void play(hero)} onOpen={() => openSeries(hero)} onMenu={(ev) => openMenu(ev, hero)} />}
           {watching.length > 0 && (
             <>
               <SectionHeader title="กำลังดู" trailing={`ทั้งหมด ${watching.length}`} />
               <div className="cards" role="list">
                 {watching.map((e) => (
-                  <WatchCard key={e.slug} entry={e} yt={yt ?? []} onPlay={() => void play(e)} onOpen={() => openSeries(e)} onMenu={(ev) => openMenu(ev, e)} />
+                  <WatchCard key={e.slug} entry={e} yt={catalog} onPlay={() => void play(e)} onOpen={() => openSeries(e)} onMenu={(ev) => openMenu(ev, e)} />
                 ))}
               </div>
             </>
@@ -142,6 +155,33 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
         </>
       )}
 
+      {(hd === null || hd.length > 0 || hdErr !== null) && (
+        <>
+          <SectionHeader title="ซีรีส์ฝรั่ง พากย์ไทย" trailing="4hd.me" />
+          {hd === null ? (
+            <div className="center-pad small"><Spinner /></div>
+          ) : hdErr !== null ? (
+            <div className="pad-x"><ErrorBox message={errorText(hdErr)} onRetry={loadHd} /></div>
+          ) : (
+            <div className="cards">
+              {hd.map((c) => {
+                const entry = entries.find((e) => e.slug === ytSlug(c))
+                return (
+                  <HdCard
+                    key={c.id}
+                    card={c}
+                    entry={entry}
+                    onOpen={() => nav.push({ kind: 'series', id: c.id })}
+                    onPlay={() => entry && void play(entry)}
+                    onMenu={entry ? (ev) => openMenu(ev, entry) : undefined}
+                  />
+                )
+              })}
+            </div>
+          )}
+        </>
+      )}
+
       {menu && <Menu x={menu.x} y={menu.y} items={menuItems(menu.entry)} onClose={() => setMenu(null)} />}
       {skipFor_ && (
         <SkipDialog
@@ -160,10 +200,12 @@ function useDetail(e: Entry | undefined): SeriesDetail | undefined {
   return e && e.seriesId !== null ? peekSeries(e.seriesId) : undefined
 }
 
-function Hero({ entry, yt, isYt, onPlay, onOpen, onMenu }: {
+function Hero({ entry, yt, source, onPlay, onOpen, onMenu }: {
   entry: Entry
+  /** every catalog card (YouTube + 4hd) */
   yt: SeriesCard[]
-  isYt: boolean
+  /** set for catalog series: where the video comes from */
+  source?: string
   onPlay: () => void
   onOpen: () => void
   onMenu: (e: React.MouseEvent) => void
@@ -177,8 +219,9 @@ function Hero({ entry, yt, isYt, onPlay, onOpen, onMenu }: {
   const title = r.title ?? d?.title ?? entry.slug
   const lang = langText(d)
   const epLabel = e?.label ? e.label : `ตอนที่ ${ep}`
+  const isYt = !!source
   const sub = isYt
-    ? `${epLabel} · พากย์ไทย · YouTube`
+    ? `${epLabel} · พากย์ไทย · ${source}`
     : `${epLabel}${lang ? ` · ${lang}` : ''}`
   const dur = Number(r.dur ?? 0)
   const target = epOf(d, t.ep)
@@ -264,6 +307,37 @@ function YtCard({ card, entry, onOpen, onPlay, onMenu }: {
       <button className="po" onClick={r ? onPlay : onOpen} aria-label={`${r ? 'เล่น' : 'เปิด'} ${card.title}`}>
         <PosterImg src={card.posterUrl} alt="" />
         {total && <span className="badge">{total} ตอน</span>}
+        <span className="pl"><b><Play size={20} fill="currentColor" strokeWidth={0} /></b></span>
+        {r && <span className="prog"><i style={{ width: `${progressOf(r) * 100}%` }} /></span>}
+      </button>
+      <button className="n" onClick={onOpen} title={card.title}>{card.title}</button>
+      <div className="s">{sub}</div>
+    </div>
+  )
+}
+
+/** Card of the 4hd.me row: "<N> ซีซั่น · พากย์ไทย" until the series has history, then the resume line. */
+function HdCard({ card, entry, onOpen, onPlay, onMenu }: {
+  card: SeriesCard
+  entry?: Entry
+  onOpen: () => void
+  onPlay: () => void
+  onMenu?: (e: React.MouseEvent) => void
+}) {
+  const d = peekSeries(card.id)
+  const r = entry?.record
+  const ep = Number(r?.ep ?? 0)
+  const label = epName(epOf(d, ep), ep)
+  let sub = d ? `${d.seasons.length} ซีซั่น · พากย์ไทย` : 'พากย์ไทย'
+  if (r) {
+    const left = Math.ceil(Math.max(0, Number(r.dur ?? 0) - Number(r.pos ?? 0)) / 60)
+    sub = r.done ? `ดูจบ${label}` : Number(r.dur ?? 0) > 0 ? `${label} · เหลือ ${left} นาที` : label
+  }
+  return (
+    <div className="card" onContextMenu={onMenu}>
+      <button className="po" onClick={r ? onPlay : onOpen} aria-label={`${r ? 'เล่น' : 'เปิด'} ${card.title}`}>
+        <PosterImg src={card.posterUrl} alt="" />
+        {d && <span className="badge">{d.episodes.length} ตอน</span>}
         <span className="pl"><b><Play size={20} fill="currentColor" strokeWidth={0} /></b></span>
         {r && <span className="prog"><i style={{ width: `${progressOf(r) * 100}%` }} /></span>}
       </button>

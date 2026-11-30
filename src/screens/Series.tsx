@@ -14,7 +14,7 @@ import { SkipDialog } from '../components/SkipDialog'
 interface Tab { label: string; eps: Episode[] }
 
 function tabsOf(d: SeriesDetail): Tab[] {
-  if (d.youtube && d.seasons.length > 0) {
+  if ((d.youtube || d.fourhd) && d.seasons.length > 0) {
     return d.seasons
       .map((s, i) => ({ label: s.name, eps: d.episodes.filter((e) => e.season === i + 1) }))
       .filter((t) => t.eps.length > 0)
@@ -80,7 +80,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: (msg: s
   const resumeName = epName(d.episodes.find((e) => e.ep === resumeEp), resumeEp)
 
   const play = (e: Episode) => {
-    if (!d.youtube && !e.playId) {
+    if (!d.youtube && !d.fourhd && !e.playId) {
       flash('ตอนนี้ยังไม่มีลิงก์ให้เล่น')
       return
     }
@@ -152,6 +152,12 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: (msg: s
               <span className="chip">{d.seasons.length} ภาค</span>
               <span className="chip">{d.channel}</span>
             </>
+          ) : d.fourhd ? (
+            <>
+              <span className="chip">พากย์ไทย</span>
+              <span className="chip">{d.seasons.length} ซีซั่น</span>
+              <span className="chip">จาก 4hd.me</span>
+            </>
           ) : (
             <>
               {(d.dub || d.sub) && <span className="chip">{d.dub ? 'พากย์ไทย' : 'ซับไทย'}</span>}
@@ -173,7 +179,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: (msg: s
         </div>
 
         {tabs.length > 1 && (
-          <div className="tabs" role="tablist" aria-label={d.youtube ? 'ภาค' : 'ช่วงตอน'} onKeyDown={onTabKey}>
+          <div className="tabs" role="tablist" aria-label={d.youtube ? 'ภาค' : d.fourhd ? 'ซีซั่น' : 'ช่วงตอน'} onKeyDown={onTabKey}>
             {tabs.map((tb, i) => (
               <button
                 key={tb.label}
@@ -198,9 +204,9 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: (msg: s
           {tab.eps.map((e, i) => {
             const isCur = e.ep === curEp
             const seen = watched.has(e.ep) && !isCur
-            const isNew = !d.youtube && e.ep === lastEp && !watched.has(e.ep) && !isCur
+            const isNew = !d.youtube && !d.fourhd && e.ep === lastEp && !watched.has(e.ep) && !isCur
             const dl = !!e.playId && prefetched.has(e.playId)
-            const num = d.youtube ? i + 1 : e.ep
+            const num = d.youtube || d.fourhd ? i + 1 : e.ep
             const name = epName(e, e.ep)
             const cls = ['ep', seen && 'seen', isCur && 'cur', isNew && 'new', dl && 'dl'].filter(Boolean).join(' ')
             const state = isCur ? ' · กำลังดู' : seen ? ' · ดูแล้ว' : isNew ? ' · ตอนใหม่' : dl ? ' · พร้อมเล่น' : ''

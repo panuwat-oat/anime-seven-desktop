@@ -2,6 +2,7 @@ pub mod cf;
 pub mod client;
 pub mod commands;
 pub mod error;
+pub mod fourhd;
 pub mod gist;
 pub mod history;
 pub mod net;
@@ -98,7 +99,8 @@ pub fn run() {
             std::fs::create_dir_all(&dir).ok();
 
             let yt = Arc::new(ytcatalog::YtCatalog::new(Some(dir.join("youtube.json"))));
-            let client = client::Client::new(net.clone(), yt.clone());
+            let hd = Arc::new(fourhd::HdCatalog::new(Some(dir.join("4hd.json"))));
+            let client = client::Client::new(net.clone(), yt.clone(), hd.clone());
             client.set_cf(cf::make(handle.clone(), net.clone()));
             let store = Arc::new(store::HistoryStore::new(dir.join("history.json")));
             let secrets: Arc<dyn store::Secrets> = Arc::new(store::KeyringSecrets::new());
@@ -126,6 +128,7 @@ pub fn run() {
                 net: net.clone(),
                 client: client.clone(),
                 yt: yt.clone(),
+                hd: hd.clone(),
                 store: store.clone(),
                 settings: store::SettingsStore::new(dir.join("settings.json")),
                 gist: gist.clone(),
@@ -135,9 +138,10 @@ pub fn run() {
 
             // refresh the YouTube catalog and pull the gist in the background
             {
-                let (yt, net, gist) = (yt.clone(), net.clone(), gist.clone());
+                let (yt, hd, net, gist) = (yt.clone(), hd.clone(), net.clone(), gist.clone());
                 tauri::async_runtime::spawn(async move {
                     yt.refresh(&net).await;
+                    hd.refresh(&net).await;
                     let _ = gist.pull().await;
                 });
             }
@@ -196,7 +200,9 @@ pub fn run() {
             commands::series,
             commands::search,
             commands::yt_catalog,
+            commands::hd_catalog,
             commands::video,
+            commands::video_4hd,
             commands::history_get,
             commands::history_progress,
             commands::history_mark_watched,

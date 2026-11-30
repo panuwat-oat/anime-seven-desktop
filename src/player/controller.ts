@@ -3,7 +3,7 @@
  * Drives a PlayerEngine (hls.js or YouTube) + SkipController, saves progress, prefetches the next episode.
  */
 import { SkipController } from './skip'
-import type { PlayerEngine } from './engine'
+import type { AudioTrackInfo, PlayerEngine } from './engine'
 import { neighbourEp, splitTitle, formatTime } from './format'
 import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
 import { videoIdOf } from './youtubeEngine'
@@ -30,6 +30,10 @@ export interface PlayerProps {
   startPos: number
   skip: SkipTimes
   youtube?: boolean
+  /** 4hd.me series: episodes are resolved by page URL (`a7.video4hd`), hls engine, no prefetch. */
+  fourHd?: boolean
+  /** History `seriesUrl` for catalog series that are not on anime-seven (the 4hd.me show page). */
+  seriesUrl?: string
   /** Force the compact mini layout (also used automatically for small containers). */
   mini?: boolean
   /** Subtitle under the title, e.g. "พากย์ไทย". */
@@ -70,6 +74,9 @@ export interface UiState {
   dur: number
   buffered: number
   adShowing: boolean
+  /** Audio renditions of the stream (only filled by the hls engine; the picker shows when there are 2+). */
+  audioTracks: AudioTrackInfo[]
+  audioTrack: number
   rate: number
   volume: number
   muted: boolean
@@ -97,7 +104,7 @@ const TICK_MS = 250
 export const INITIAL_UI: UiState = {
   phase: 'loading', loadStep: 0, startLabel: '', errorText: '', ep: 0, epLabel: '', seriesTitle: '', subtitle: '',
   prevEp: null, nextEp: null, playing: false, buffering: false, pos: 0, dur: 0, buffered: 0, adShowing: false,
-  rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
+  audioTracks: [], audioTrack: -1, rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
   osd: null, upNext: null, poster: null, hasPreview: false, watched: [], curRec: null, prefetchedEp: null
 }
 
@@ -115,6 +122,8 @@ export class PlayerController {
   private endedHandled = false
   private firstLoad = true
   private destroyed = false
+  /** Language the user picked in the audio menu; re-applied to the next episode's stream. */
+  private audioLang: string | null = null
   private prefetch: { ep: number; p: Promise<VideoInfo | null> } | null = null
   private cues: ThumbCue[] = []
   private unsubHistory: (() => void) | null = null
@@ -211,7 +220,7 @@ export class PlayerController {
     this.cues = []
     this.set({
       phase: 'loading', loadStep: 0, ep, errorText: '', pill: null, pos: 0, dur: 0, buffered: 0, playing: false,
-      buffering: false, startLabel: '', adShowing: false, poster: null, hasPreview: false
+      buffering: false, startLabel: '', adShowing: false, poster: null, hasPreview: false, audioTracks: [], audioTrack: -1
     })
     try {
       const episode = this.eps.find((e) => e.ep === ep)
@@ -242,9 +251,12 @@ export class PlayerController {
       }
       const introStart = episode.opEnd != null ? episode.opStart ?? 0 : 0
       const yt = !!this.props.youtube
+      const hd = !!this.props.fourHd
+      // catalog series (YouTube / 4hd) show the full title + the episode label instead of the EN/TH title split
+      const labeled = yt || hd
       this.writeProgress(ep, {
         title: this.props.title,
-        seriesUrl: yt ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
+        seriesUrl: hd ? this.props.seriesUrl : yt ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
         pos: Math.floor(resume),
         dur: sameEp ? prev?.dur ?? 0 : 0,
         done: false
@@ -258,8 +270,8 @@ export class PlayerController {
           ? `เริ่มเล่น (ข้าม OP ${formatTime(introStart)}–${formatTime(st.introEnd)})`
           : st.introEnd > 0 ? `เริ่มเล่นที่ ${formatTime(st.introEnd)} (ข้าม OP)` : 'เริ่มเล่น'
       this.set({
-        loadStep: 1, epLabel: episode.label, seriesTitle: yt ? this.props.title : en,
-        subtitle: [yt ? episode.label : th, this.props.subtitle ?? ''].filter(Boolean).join(' · '),
+        loadStep: 1, epLabel: episode.label, seriesTitle: labeled ? this.props.title : en,
+        subtitle: [labeled ? episode.label : th, this.props.subtitle ?? ''].filter(Boolean).join(' · '),
         prevEp: prevN, nextEp: nextN, startLabel, introStart, introEnd: st.introEnd, outroSkip: st.outroSkip
       })
 
@@ -270,6 +282,12 @@ export class PlayerController {
         const id = videoIdOf(episode.url)
         if (!id) throw { kind: 'Parse', message: 'ลิงก์ YouTube ไม่ถูกต้อง' } satisfies A7Error
         src = id
+      } else if (hd) {
+        // never prefetched or cached: the link is bound to the User-Agent and expires
+        info = await this.a7.video4hd(episode.url)
+        if (!alive()) return
+        src = info.src
+        poster = info.poster
       } else {
         info = (await this.takePrefetch(ep)) ?? (await this.a7.video(episode.playId))
         if (!alive()) return
@@ -315,7 +333,7 @@ export class PlayerController {
 
   /** Resolve ep+1's video link in the background so switching is instant. */
   private prefetchNext(): void {
-    if (this.props.youtube) return
+    if (this.props.youtube || this.props.fourHd) return
     const n = this.state.nextEp
     if (n == null || this.prefetch?.ep === n) return
     const episode = this.eps.find((e) => e.ep === n)
@@ -353,6 +371,7 @@ export class PlayerController {
       pos: snap.pos, dur: snap.dur, buffered: snap.buffered, playing: snap.playing, buffering: snap.buffering,
       adShowing: snap.adShowing
     })
+    this.syncAudio()
     if (snap.ended) {
       if (!this.endedHandled) {
         this.endedHandled = true
@@ -511,6 +530,29 @@ export class PlayerController {
     this.engine.setRate(rate)
     this.set({ rate })
     void this.a7.settings.set({ rate })
+  }
+
+  /** Mirror the engine's audio renditions into the UI state (only when something changed). */
+  private syncAudio(): void {
+    const a = this.engine.audioTracks?.()
+    if (!a) return
+    const cur = this.state.audioTracks
+    const same = cur.length === a.tracks.length && cur.every((t, i) => t.id === a.tracks[i].id) && this.state.audioTrack === a.current
+    if (same) return
+    this.set({ audioTracks: a.tracks, audioTrack: a.current })
+    // a language picked on an earlier episode: switch this stream to it as soon as its tracks are known
+    if (this.audioLang && a.tracks.length > 1) {
+      const want = a.tracks.find((t) => t.lang === this.audioLang)
+      if (want && want.id !== a.current) this.engine.setAudioTrack?.(want.id)
+    }
+  }
+
+  setAudioTrack(id: number): void {
+    const t = this.state.audioTracks.find((x) => x.id === id)
+    if (!t) return
+    this.audioLang = t.lang || null
+    this.engine.setAudioTrack?.(id)
+    this.set({ audioTrack: id })
   }
 
   setVolume(v: number): void {

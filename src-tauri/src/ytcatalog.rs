@@ -12,7 +12,7 @@ pub const REMOTE: &str = "https://raw.githubusercontent.com/panuwat-oat/anime-se
 pub const BUNDLED: &str = include_str!("../resources/youtube.json");
 
 pub fn is_yt(id: i64) -> bool {
-    id >= BASE_ID
+    (BASE_ID..crate::fourhd::BASE_ID).contains(&id)
 }
 pub fn watch_url(id: &str) -> String {
     format!("https://www.youtube.com/watch?v={id}")
@@ -107,6 +107,8 @@ pub fn parse(text: &str) -> Res<Vec<SeriesDetail>> {
                     .collect(),
                 youtube: true,
                 channel,
+                fourhd: false,
+                source_url: None,
                 default_skip: Some((s.intro_end.unwrap_or(0), s.outro_skip.unwrap_or(0))),
             }
         })

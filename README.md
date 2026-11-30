@@ -34,7 +34,7 @@ through the YouTube IFrame API, logs `currentTime` to `%TEMP%\a7-smoke.log` and 
 ## Layout
 
 ```
-src-tauri/src   lib.rs (setup, plugins, window, media keys) net cf parsers client ytcatalog history store gist
+src-tauri/src   lib.rs (setup, plugins, window, media keys) net cf parsers client ytcatalog fourhd history store gist
                 videoproto (a7v scheme) commands selftest
 src             main.tsx Root.tsx PlayerView.tsx a7.ts (window.a7 shim) shared-types.ts externalLinks.ts, screens (App, screens/, components/, hooks/, lib/), player/, smoke/ (dev only, `?smoke` under tauri dev)
 ```
