@@ -100,7 +100,7 @@ export interface UiState {
   outroSkip: number
   pill: Pill | null
   osd: { id: number; text: string } | null
-  /** manual = ED offer (user must confirm); otherwise a real-end countdown. */
+  /** manual = ED reached with auto-next off (user must confirm); otherwise a countdown (ED or real end). */
   upNext: { ep: number; progress: number; manual: boolean } | null
   poster: string | null
   hasPreview: boolean
@@ -494,14 +494,15 @@ export class PlayerController {
 
   // ------------------------------------------------------------ next episode
 
-  /** ED threshold: show a card the user must confirm (no countdown, no auto switch). */
+  /** ED threshold: 10 s countdown to the next episode while the ED keeps playing (auto-next off: a card to confirm). */
   private offerNext(): void {
     const n = this.state.nextEp
     if (n == null || this.state.upNext) return
-    this.set({ upNext: { ep: n, progress: 0, manual: true } })
+    if (this.state.autoNext) this.startCountdown()
+    else this.set({ upNext: { ep: n, progress: 0, manual: true } })
   }
 
-  /** Real end of the episode: automatic countdown, then switch. Replaces a manual card. */
+  /** ED threshold or real end of the episode: automatic countdown, then switch. Replaces a manual card. */
   private startCountdown(): void {
     const n = this.state.nextEp
     if (n == null) {
