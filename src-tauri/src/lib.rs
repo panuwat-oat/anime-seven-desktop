@@ -1,8 +1,11 @@
 pub mod cf;
 pub mod client;
 pub mod commands;
+pub mod dl_worker;
+pub mod downloads;
 pub mod error;
 pub mod fairy;
+pub mod folder_dialog;
 pub mod fourhd;
 pub mod gist;
 pub mod history;
@@ -60,6 +63,11 @@ pub fn run() {
         }));
     }
 
+    #[cfg(not(test))]
+    {
+        builder = builder.plugin(folder_dialog::init());
+    }
+
     let app = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -81,11 +89,13 @@ pub fn run() {
                 })
                 .build(),
         )
-        .register_asynchronous_uri_scheme_protocol(videoproto::SCHEME, move |_ctx, request, responder| {
+        .register_asynchronous_uri_scheme_protocol(videoproto::SCHEME, move |ctx, request, responder| {
             let net = net_for_proto.clone();
+            // downloaded episodes are served from disk before any network request
+            let dl_store = ctx.app_handle().try_state::<AppState>().map(|s| s.dl.store.clone());
             tauri::async_runtime::spawn(async move {
                 let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
-                let r = videoproto::handle(&net, request.method().as_str(), request.uri().path(), request.uri().query(), range.as_deref()).await;
+                let r = videoproto::handle_with(&net, dl_store.as_deref(), request.method().as_str(), request.uri().path(), request.uri().query(), range.as_deref()).await;
                 let mut b = tauri::http::Response::builder().status(r.status);
                 for (k, v) in &r.headers {
                     b = b.header(*k, v.as_str());
@@ -108,12 +118,30 @@ pub fn run() {
             let secrets: Arc<dyn store::Secrets> = Arc::new(store::KeyringSecrets::new());
             let gist = gist::GistSync::new(store.clone(), secrets, net.client.clone());
 
-            // history changes -> UI event + (throttled / immediate) gist push
+            // offline downloads: files + worker + auto prefetch (never touches the gist)
+            let dl = {
+                let h = handle.clone();
+                let emit: dl_worker::Emit = Arc::new(move |name, v| {
+                    let _ = h.emit(name, v);
+                });
+                dl_worker::DlManager::new(
+                    app.path().app_local_data_dir()?.join("downloads"),
+                    dir.join("downloads-settings.json"),
+                    net.clone(),
+                    client.clone(),
+                    store.clone(),
+                    emit,
+                )
+            };
+
+            // history changes -> UI event + (throttled / immediate) gist push + download re-plan
             {
                 let h = handle.clone();
                 let g = gist.clone();
+                let d = dl.clone();
                 store.set_listener(Arc::new(move |hist, push| {
                     let _ = h.emit("history", hist);
+                    d.on_history(hist);
                     if let Some(now) = push {
                         g.schedule_push(now);
                     }
@@ -135,6 +163,7 @@ pub fn run() {
                 store: store.clone(),
                 settings: store::SettingsStore::new(dir.join("settings.json")),
                 gist: gist.clone(),
+                dl: dl.clone(),
                 update: Mutex::new(UpdateInner { state: UpdateState::Idle, pending: None, bytes: None }),
                 mini: Mutex::new(MiniState::default()),
             });
@@ -148,6 +177,10 @@ pub fn run() {
                     fa.refresh(&net).await;
                     let _ = gist.pull().await;
                 });
+            }
+
+            if !selftest {
+                dl.start();
             }
 
             if selftest {
@@ -228,6 +261,23 @@ pub fn run() {
             commands::win_fullscreen,
             commands::win_mini,
             commands::cf_report,
+            commands::dl_list,
+            commands::dl_enqueue,
+            commands::dl_pause,
+            commands::dl_resume,
+            commands::dl_cancel,
+            commands::dl_remove,
+            commands::dl_remove_series,
+            commands::dl_make_auto,
+            commands::dl_keep,
+            commands::dl_retry,
+            commands::dl_usage,
+            commands::dl_settings,
+            commands::dl_set_settings,
+            commands::dl_move_dir,
+            commands::dl_open_folder,
+            commands::dl_pick_dir,
+            commands::dl_offline_src,
             commands::debug_log,
             commands::debug_autotest,
             commands::debug_exit,

@@ -2,11 +2,50 @@ import { useCallback, useEffect, useState } from 'react'
 import type { SeriesDetail } from '../shared-types'
 
 const cache = new Map<number, SeriesDetail>()
+
+// Last good detail of the most recent series, kept on disk so an offline start can still open downloaded series.
+const SAVED_KEY = 'a7.series.'
+const SAVED_INDEX = 'a7.series.idx'
+const SAVED_MAX = 24
+
+function savedIds(): number[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(SAVED_INDEX) ?? '[]')
+    return Array.isArray(v) ? v.filter((n) => typeof n === 'number') : []
+  } catch {
+    return []
+  }
+}
+
+export function readSavedSeries(id: number): SeriesDetail | undefined {
+  try {
+    const t = localStorage.getItem(SAVED_KEY + id)
+    const d = t ? (JSON.parse(t) as SeriesDetail) : undefined
+    return d && Array.isArray(d.episodes) ? d : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function saveSeries(id: number, d: SeriesDetail): void {
+  try {
+    localStorage.setItem(SAVED_KEY + id, JSON.stringify(d))
+    const ids = [id, ...savedIds().filter((n) => n !== id)]
+    for (const old of ids.slice(SAVED_MAX)) localStorage.removeItem(SAVED_KEY + old)
+    localStorage.setItem(SAVED_INDEX, JSON.stringify(ids.slice(0, SAVED_MAX)))
+  } catch {
+    /* storage full / unavailable: the in-memory cache still works */
+  }
+}
 const inflight = new Map<number, Promise<SeriesDetail>>()
 const listeners = new Set<() => void>()
 
 export function peekSeries(id: number): SeriesDetail | undefined {
-  return cache.get(id)
+  const hit = cache.get(id)
+  if (hit) return hit
+  const saved = readSavedSeries(id)
+  if (saved) cache.set(id, saved)
+  return saved
 }
 
 export function fetchSeries(id: number): Promise<SeriesDetail> {
@@ -16,6 +55,7 @@ export function fetchSeries(id: number): Promise<SeriesDetail> {
     .series(id)
     .then((d) => {
       cache.set(id, d)
+      saveSeries(id, d)
       listeners.forEach((l) => l())
       return d
     })
@@ -57,24 +97,25 @@ export type SeriesUi =
 /** Cached detail shown at once (if any) and refreshed from the web. */
 export function useSeries(id: number): { ui: SeriesUi; reload: () => void } {
   const [ui, setUi] = useState<SeriesUi>(() => {
-    const d = cache.get(id)
+    const d = peekSeries(id)
     return d ? { kind: 'ready', detail: d } : { kind: 'loading' }
   })
   const [tick, setTick] = useState(0)
   useEffect(() => {
     let live = true
-    const had = cache.get(id)
+    const had = peekSeries(id)
     if (!had) setUi({ kind: 'loading' })
     else setUi({ kind: 'ready', detail: had })
     window.a7
       .series(id)
       .then((d) => {
         cache.set(id, d)
+        saveSeries(id, d)
         listeners.forEach((l) => l())
         if (live) setUi({ kind: 'ready', detail: d })
       })
       .catch((error) => {
-        if (live && !cache.get(id)) setUi({ kind: 'error', error })
+        if (live && !peekSeries(id)) setUi({ kind: 'error', error })
       })
     return () => {
       live = false

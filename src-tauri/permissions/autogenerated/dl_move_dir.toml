@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dl-move-dir"
+description = "Enables the dl_move_dir command without any pre-configured scope."
+commands.allow = ["dl_move_dir"]
+
+[[permission]]
+identifier = "deny-dl-move-dir"
+description = "Denies the dl_move_dir command without any pre-configured scope."
+commands.deny = ["dl_move_dir"]

@@ -286,6 +286,53 @@ describe('PlayerController', () => {
     expect(c.getSnapshot().phase).toBe('ready')
     c.destroy()
   })
+  describe('offline downloads', () => {
+    const withDl = (a7: A7Api, done: Record<string, string>) => {
+      ;(a7 as unknown as { dl: unknown }).dl = { offlineSrc: vi.fn(async (k: string) => done[k] ?? null) }
+    }
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('no network: a downloaded episode plays from disk without resolving, a missing one says it is not downloaded', async () => {
+      const { a7, calls } = makeA7()
+      withDl(a7, { 's#2': 'http://a7v.localhost/cat.animenani.com/o/q/a' })
+      vi.stubGlobal('navigator', { onLine: false })
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, props({ ep: 2 }))
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(c.getSnapshot().phase).toBe('ready')
+      expect(eng.loads[0].src).toBe('http://a7v.localhost/cat.animenani.com/o/q/a')
+      expect(calls.video).toEqual([]) // never asked the site, never prefetched the next one
+      c.next() // ep 3 is not downloaded
+      await vi.advanceTimersByTimeAsync(300)
+      expect(c.getSnapshot().phase).toBe('error')
+      expect(c.getSnapshot().errorText).toContain('ยังไม่ได้โหลด')
+      c.destroy()
+    })
+
+    it('online but resolving fails: falls back to the downloaded copy; without one the error stays', async () => {
+      const { a7 } = makeA7()
+      withDl(a7, { 's#2': 'http://a7v.localhost/x' })
+      ;(a7.video as ReturnType<typeof vi.fn>).mockRejectedValueOnce({ kind: 'Network', message: 'down' })
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, props({ ep: 2 }))
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(c.getSnapshot().phase).toBe('ready')
+      expect(eng.loads[0].src).toBe('http://a7v.localhost/x')
+      c.destroy()
+
+      const { a7: b } = makeA7()
+      withDl(b, {})
+      ;(b.video as ReturnType<typeof vi.fn>).mockRejectedValueOnce({ kind: 'Network', message: 'down' })
+      const c2 = new PlayerController(b, new FakeEngine(), props({ ep: 2 }))
+      void c2.start()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(c2.getSnapshot().phase).toBe('error')
+      c2.destroy()
+    })
+  })
+
   it('every progress patch keeps ep / url / nextUrl consistent across in-place episode switches', async () => {
     const { a7, calls } = makeA7()
     const eng = new FakeEngine()

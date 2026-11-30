@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Search, X } from 'lucide-react'
+import { ArrowLeft, Search, WifiOff, X } from 'lucide-react'
 import { AppDataProvider, useAppData } from './hooks/appData'
-import { NavCtx, type Nav, type PlayRequest, type View } from './hooks/nav'
+import { NavCtx, type FlashOpts, type Nav, type PlayRequest, type View } from './hooks/nav'
+import { useDl, useOnline } from './hooks/downloads'
+import { runningPercent } from './lib/downloads'
 import { liveCount } from './lib/format'
 import { Sidebar } from './components/Sidebar'
-import { Toasts } from './components/Toasts'
+import { Toasts, type FlashState } from './components/Toasts'
 import { HomeScreen } from './screens/Home'
 import { SeriesScreen } from './screens/Series'
 import { SearchScreen } from './screens/Search'
 import { SettingsScreen } from './screens/Settings'
+import { DownloadsScreen } from './screens/Downloads'
 import { PlayerPlaceholder } from './screens/PlayerPlaceholder'
 
 export interface AppProps {
@@ -33,17 +36,21 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
   const [query, setQuery] = useState('')
   const [submitTick, setSubmitTick] = useState(0)
   const [player, setPlayer] = useState<PlayRequest | null>(null)
-  const [flashMsg, setFlashMsg] = useState<string | null>(null)
+  const [flashMsg, setFlashMsg] = useState<FlashState | null>(null)
+  const flashSeq = useRef(0)
+  const dl = useDl()
+  const online = useOnline()
   const inputRef = useRef<HTMLInputElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const view = stack[stack.length - 1]
 
-  const flash = useCallback((m: string) => {
-    setFlashMsg(m)
+  const flash = useCallback((msg: string, opts?: FlashOpts) => {
+    flashSeq.current += 1
+    setFlashMsg({ id: flashSeq.current, msg, ...opts })
   }, [])
   useEffect(() => {
     if (!flashMsg) return
-    const t = setTimeout(() => setFlashMsg(null), 5000)
+    const t = setTimeout(() => setFlashMsg(null), flashMsg.ms ?? 5000)
     return () => clearTimeout(t)
   }, [flashMsg])
 
@@ -117,7 +124,7 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
     )
   }
 
-  const showTopbar = view.kind !== 'settings'
+  const showTopbar = view.kind !== 'settings' && view.kind !== 'downloads'
 
   return (
     <NavCtx.Provider value={nav}>
@@ -127,6 +134,8 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
           sync={sync}
           update={update}
           seriesCount={liveCount(history)}
+          online={online}
+          dlPercent={runningPercent(dl)}
           onGo={goRoot}
           onSearch={() => {
             goRoot({ kind: 'search' })
@@ -141,6 +150,11 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
                   <ArrowLeft size={20} />
                 </button>
               )}
+              {!online ? (
+                <div className="offl" role="status">
+                  <WifiOff size={16} /><b>ไม่มีเน็ต</b>· เล่นได้เฉพาะตอนที่โหลดไว้
+                </div>
+              ) : (
               <form
                 className="searchbox"
                 role="search"
@@ -177,12 +191,14 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
                   <span className="k" aria-hidden="true">Ctrl K</span>
                 )}
               </form>
+              )}
             </header>
           )}
           {view.kind === 'home' && <HomeScreen flash={flash} />}
           {view.kind === 'series' && <SeriesScreen key={view.id} id={view.id} flash={flash} />}
           {view.kind === 'search' && <SearchScreen />}
           {view.kind === 'settings' && <SettingsScreen />}
+          {view.kind === 'downloads' && <DownloadsScreen flash={flash} />}
         </main>
       </div>
       <Toasts

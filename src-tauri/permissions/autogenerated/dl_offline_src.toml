@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dl-offline-src"
+description = "Enables the dl_offline_src command without any pre-configured scope."
+commands.allow = ["dl_offline_src"]
+
+[[permission]]
+identifier = "deny-dl-offline-src"
+description = "Denies the dl_offline_src command without any pre-configured scope."
+commands.deny = ["dl_offline_src"]

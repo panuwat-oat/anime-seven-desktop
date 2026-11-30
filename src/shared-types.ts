@@ -152,6 +152,69 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export type MediaKey = 'playpause' | 'next' | 'prev'
 
+/** Offline download state of one episode (index key `"<slug>#<ep>"`). */
+export type DlState = 'queued' | 'downloading' | 'paused' | 'done' | 'failed'
+
+export interface DlStatus {
+  state: DlState
+  /** Bytes written so far (real size once done). */
+  bytes: number
+  /** 0..100 */
+  percent: number
+  /** true = chosen by hand (kept until deleted), false = automatic prefetch. */
+  manual: boolean
+  updatedMs: number
+  playId: number
+  url: string
+  seriesId: number
+  seriesTitle: string
+  poster: string
+  /** Thai, user-facing reason when failed. */
+  error: string
+  /** Upstream master / manifest URL used for the download. */
+  manifestUrl: string
+  /** bytes / second while downloading, else 0. */
+  speed: number
+}
+
+export interface DlItem {
+  slug: string
+  ep: number
+  playId: number
+  url: string
+  seriesId: number
+  seriesTitle: string
+  poster: string
+}
+
+export interface DlEnqueueResult {
+  queued: number
+  /** The batch does not fit the cap / free disk ("พื้นที่ไม่พอ"): nothing was queued. */
+  refused: boolean
+}
+
+export interface DlUsage {
+  total: number
+  manual: number
+  auto: number
+  freeDisk: number
+  cap: number
+}
+
+export interface DlSettings {
+  autoPrefetch: boolean
+  capGb: number
+  /** Effective downloads directory. */
+  dir: string
+}
+
+export interface DlMoveProgress {
+  done: number
+  total: number
+  finished: boolean
+  error?: string
+}
+
 export interface ConnectResult {
   found: boolean
   seriesCount: number
@@ -206,4 +269,36 @@ export interface A7Api {
   }
   onMediaKey(cb: (k: MediaKey) => void): () => void
   appVersion(): string
+  /** Offline downloads (docs/offline-download.md). Keys are `"<slug>#<ep>"`. */
+  dl: {
+    list(): Promise<Record<string, DlStatus>>
+    enqueue(items: DlItem[]): Promise<DlEnqueueResult>
+    pause(key: string): Promise<void>
+    resume(key: string): Promise<void>
+    /** Stops and forgets an unfinished download (finished ones stay). */
+    cancel(key: string): Promise<void>
+    /** Deletes the files of an episode (any state). */
+    remove(key: string): Promise<boolean>
+    /** Deletes every finished episode of a series; returns how many. */
+    removeSeries(slug: string): Promise<number>
+    /** manual -> automatic ("ให้ลบเองหลังดูจบ"). */
+    makeAuto(key: string): Promise<void>
+    /** automatic -> manual ("เก็บไว้"). */
+    keep(key: string): Promise<void>
+    retry(key: string): Promise<void>
+    usage(): Promise<DlUsage>
+    settings(): Promise<DlSettings>
+    /** autoPrefetch / capGb (25 | 50 | 100); the directory changes only through moveDir. */
+    setSettings(partial: Partial<Pick<DlSettings, 'autoPrefetch' | 'capGb'>>): Promise<DlSettings>
+    /** Moves every file to `newDir`; progress through onMove. */
+    moveDir(newDir: string): Promise<void>
+    openFolder(): Promise<void>
+    /** Folder dialog; null when cancelled. */
+    pickDir(): Promise<string | null>
+    /** a7v:// URL of a finished download, null when the episode is not downloaded. */
+    offlineSrc(key: string): Promise<string | null>
+    /** Whole index (without file lists) on every state change; progress ~2/s. */
+    onChange(cb: (all: Record<string, DlStatus>) => void): () => void
+    onMove(cb: (p: DlMoveProgress) => void): () => void
+  }
 }

@@ -6,16 +6,22 @@ export interface MenuItem {
   icon?: ReactNode
   danger?: boolean
   checked?: boolean
+  /** Shortcut shown on the right ("Enter", "Del"). */
+  hint?: string
+  /** Thin divider above this row. */
+  sep?: boolean
   onSelect: () => void
 }
 
 /** Popup menu at a fixed screen position (context menu / dropdown). */
-export function Menu({ x, y, items, onClose, align = 'left' }: {
+export function Menu({ x, y, items, onClose, align = 'left', header }: {
   x: number
   y: number
   items: MenuItem[]
   onClose: () => void
   align?: 'left' | 'right'
+  /** Title block above the rows (context menus: "ตอน 244" + its state). */
+  header?: { title: string; sub?: string }
 }) {
   const ref = useRef<HTMLDivElement>(null)
 
@@ -72,20 +78,29 @@ export function Menu({ x, y, items, onClose, align = 'left' }: {
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {header && (
+        <div className="menu-h">
+          <b>{header.title}</b>
+          {header.sub}
+        </div>
+      )}
       {items.map((it) => (
-        <button
-          key={it.label}
-          role="menuitem"
-          className={`mi${it.danger ? ' danger' : ''}`}
-          onClick={() => {
-            onClose()
-            it.onSelect()
-          }}
-        >
-          <span className="mi-ic">{it.icon}</span>
-          <span className="mi-t">{it.label}</span>
-          {it.checked && <Check size={16} className="mi-ck" aria-hidden="true" />}
-        </button>
+        <div key={it.label} role="none" style={{ display: 'contents' }}>
+          {it.sep && <hr className="menu-sep" />}
+          <button
+            role="menuitem"
+            className={`mi${it.danger ? ' danger' : ''}`}
+            onClick={() => {
+              onClose()
+              it.onSelect()
+            }}
+          >
+            <span className="mi-ic">{it.icon}</span>
+            <span className="mi-t">{it.label}</span>
+            {it.hint && <span className="mi-k">{it.hint}</span>}
+            {it.checked && <Check size={16} className="mi-ck" aria-hidden="true" />}
+          </button>
+        </div>
       ))}
     </div>
   )

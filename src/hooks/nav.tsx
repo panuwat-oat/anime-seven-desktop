@@ -13,6 +13,16 @@ export type View =
   | { kind: 'series'; id: number }
   | { kind: 'search' }
   | { kind: 'settings' }
+  | { kind: 'downloads' }
+
+/** Options of a toast raised through `flash` (default: red "เล่นไม่ได้" for 5 s). */
+export interface FlashOpts {
+  title?: string
+  tone?: 'err' | 'info'
+  action?: { label: string; run: () => void }
+  ms?: number
+}
+export type FlashFn = (msg: string, opts?: FlashOpts) => void
 
 export interface Nav {
   view: View

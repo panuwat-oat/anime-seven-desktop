@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react'
-import { CloudOff, Download, TriangleAlert, X } from 'lucide-react'
+import { CloudOff, Download, Info, TriangleAlert, X } from 'lucide-react'
 import type { SyncState, UpdateState } from '../shared-types'
+import type { FlashOpts } from '../hooks/nav'
+
+/** The toast currently shown by `flash` (id changes with every new one so timers restart). */
+export interface FlashState extends FlashOpts {
+  id: number
+  msg: string
+}
 
 export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
   update: UpdateState
   sync: SyncState
   onRetrySync: () => void
-  flash: string | null
+  flash: FlashState | null
   onDismissFlash: () => void
 }) {
   const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(null)
@@ -26,9 +33,17 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
   return (
     <div className="toasts" aria-live="polite">
       {flash && (
-        <div className="toast" role="status">
-          <div className="ic err"><TriangleAlert size={20} /></div>
-          <div className="tb-body"><h4>เล่นไม่ได้</h4><p>{flash}</p></div>
+        <div className="toast" role="status" key={flash.id}>
+          <div className={`ic${flash.tone === 'info' ? '' : ' err'}`}>{flash.tone === 'info' ? <Info size={20} /> : <TriangleAlert size={20} />}</div>
+          <div className="tb-body">
+            <h4>{flash.title ?? 'เล่นไม่ได้'}</h4>
+            <p>{flash.msg}</p>
+            {flash.action && (
+              <div className="a">
+                <button className="btn sm sec" onClick={() => { flash.action?.run(); onDismissFlash() }}>{flash.action.label}</button>
+              </div>
+            )}
+          </div>
           <button className="ib sm" aria-label="ปิด" onClick={onDismissFlash}><X size={16} /></button>
         </div>
       )}

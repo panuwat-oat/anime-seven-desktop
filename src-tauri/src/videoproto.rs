@@ -183,29 +183,72 @@ fn fail(status: u16, msg: &str) -> ProxyResponse {
     ProxyResponse { status, headers: cors(vec![("content-type", "text/plain; charset=utf-8".into())]), body: msg.as_bytes().to_vec() }
 }
 
+/// True for anime-seven segments (`/o/<oid>/s/<x>.webp` on animenani.com): they carry the fake PNG header.
+/// plasmacdn / FairyAnime segments are plain TS and go through as-is.
+pub fn is_png_segment(u: &Url) -> bool {
+    let host = u.host_str().unwrap_or("");
+    !is_plasma_host(host) && !is_fairy_host(host) && is_segment_path(u.path())
+}
+
+/// GET request for an upstream media URL with the headers each source needs. Shared by the proxy and the
+/// offline downloader so both talk to the CDNs exactly the same way.
+pub fn upstream_request(net: &Net, u: &Url) -> reqwest::RequestBuilder {
+    let host = u.host_str().unwrap_or("");
+    let rb = net.client.get(u.as_str());
+    if is_plasma_host(host) {
+        rb.header("User-Agent", FOURHD_UA)
+    } else if is_fairy_host(host) {
+        rb.header("User-Agent", net.ua()).header("Accept", "*/*")
+    } else {
+        rb.header("User-Agent", net.ua()).header("Referer", VIDEO_REFERER).header("Origin", VIDEO_ORIGIN)
+    }
+}
+
 /// The whole proxy, independent of Tauri so `--selftest` can call it directly.
 /// `path`/`query` are those of the scheme request (`/<host>/<path>`, `a=b`).
 pub async fn handle(net: &Net, method: &str, path: &str, query: Option<&str>, range: Option<&str>) -> ProxyResponse {
+    handle_with(net, None, method, path, query, range).await
+}
+
+/// Response for bytes served from the offline store: playlists are rewritten (base = the requested URL), everything
+/// else is a segment that was stored already stripped (never strip twice).
+pub fn stored_response(bytes: Vec<u8>, target: &str) -> ProxyResponse {
+    if is_playlist(&bytes) {
+        let text = rewrite_m3u8(&String::from_utf8_lossy(&bytes), target);
+        return ProxyResponse {
+            status: 200,
+            headers: cors(vec![("content-type", "application/vnd.apple.mpegurl".into()), ("cache-control", "no-store".into())]),
+            body: text.into_bytes(),
+        };
+    }
+    ProxyResponse { status: 200, headers: cors(vec![("content-type", "video/mp2t".into()), ("cache-control", "no-store".into())]), body: bytes }
+}
+
+/// [`handle`] that first looks the target up in the offline download store (no network when it is there).
+pub async fn handle_with(
+    net: &Net,
+    store: Option<&crate::downloads::DlStore>,
+    method: &str,
+    path: &str,
+    query: Option<&str>,
+    range: Option<&str>,
+) -> ProxyResponse {
     if method.eq_ignore_ascii_case("OPTIONS") {
         return ProxyResponse { status: 204, headers: cors(vec![]), body: vec![] };
     }
     let Some(target) = from_proto_path(path, query) else { return fail(403, "forbidden") };
     let Ok(u) = Url::parse(&target) else { return fail(400, "bad url") };
-    let plasma = u.host_str().map(is_plasma_host).unwrap_or(false);
-    // anime-seven segments (/s/*.webp) carry a fake PNG header; plasmacdn segments are plain TS and go through as-is
-    let fairy = u.host_str().map(is_fairy_host).unwrap_or(false);
-    let segment = !plasma && !fairy && is_segment_path(u.path());
+    if let Some(st) = store {
+        let key = crate::downloads::store_key(&target);
+        if let Some(bytes) = st.read_file(&key).await {
+            return stored_response(bytes, &target);
+        }
+    }
+    let segment = is_png_segment(&u);
 
     let mut last_err = String::new();
     for attempt in 0..2 {
-        let mut rb = net.client.get(&target);
-        rb = if plasma {
-            rb.header("User-Agent", FOURHD_UA)
-        } else if fairy {
-            rb.header("User-Agent", net.ua()).header("Accept", "*/*")
-        } else {
-            rb.header("User-Agent", net.ua()).header("Referer", VIDEO_REFERER).header("Origin", VIDEO_ORIGIN)
-        };
+        let mut rb = upstream_request(net, &u);
         if let (Some(r), false) = (range, segment) {
             rb = rb.header("Range", r); // segments are stripped whole, never ranged
         }

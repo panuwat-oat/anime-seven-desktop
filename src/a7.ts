@@ -9,6 +9,11 @@ import type {
   A7Api,
   A7Error,
   ConnectResult,
+  DlEnqueueResult,
+  DlMoveProgress,
+  DlSettings,
+  DlStatus,
+  DlUsage,
   History,
   MediaKey,
   ProgressPatch,
@@ -114,7 +119,28 @@ export const a7: A7Api & A7Extra = {
   },
   onMediaKey: (cb) => on<MediaKey>('mediakey', cb),
   onMini: (cb) => on<boolean>('mini', cb),
-  appVersion: () => __APP_VERSION__
+  appVersion: () => __APP_VERSION__,
+  dl: {
+    list: () => call<Record<string, DlStatus>>('dl_list'),
+    enqueue: (items) => call<DlEnqueueResult>('dl_enqueue', { items }),
+    pause: (key) => call<void>('dl_pause', { key }),
+    resume: (key) => call<void>('dl_resume', { key }),
+    cancel: (key) => call<void>('dl_cancel', { key }),
+    remove: (key) => call<boolean>('dl_remove', { key }),
+    removeSeries: (slug) => call<number>('dl_remove_series', { slug }),
+    makeAuto: (key) => call<void>('dl_make_auto', { key }),
+    keep: (key) => call<void>('dl_keep', { key }),
+    retry: (key) => call<void>('dl_retry', { key }),
+    usage: () => call<DlUsage>('dl_usage'),
+    settings: () => call<DlSettings>('dl_settings'),
+    setSettings: (partial) => call<DlSettings>('dl_set_settings', { partial }),
+    moveDir: (newDir) => call<void>('dl_move_dir', { newDir }),
+    openFolder: () => call<void>('dl_open_folder'),
+    pickDir: () => call<string | null>('dl_pick_dir'),
+    offlineSrc: (key) => call<string | null>('dl_offline_src', { key }),
+    onChange: (cb) => on<Record<string, DlStatus>>('dl', cb),
+    onMove: (cb) => on<DlMoveProgress>('dlmove', cb)
+  }
 }
 
 declare global {

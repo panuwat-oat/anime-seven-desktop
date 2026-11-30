@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dl-remove-series"
+description = "Enables the dl_remove_series command without any pre-configured scope."
+commands.allow = ["dl_remove_series"]
+
+[[permission]]
+identifier = "deny-dl-remove-series"
+description = "Denies the dl_remove_series command without any pre-configured scope."
+commands.deny = ["dl_remove_series"]

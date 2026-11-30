@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dl-keep"
+description = "Enables the dl_keep command without any pre-configured scope."
+commands.allow = ["dl_keep"]
+
+[[permission]]
+identifier = "deny-dl-keep"
+description = "Denies the dl_keep command without any pre-configured scope."
+commands.deny = ["dl_keep"]

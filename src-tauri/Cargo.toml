@@ -17,6 +17,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-dialog = { version = "2", default-features = false }
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-global-shortcut = "2"
@@ -31,6 +32,7 @@ base64 = "0.22"
 percent-encoding = "2"
 url = "2"
 keyring = { version = "3", features = ["windows-native"] }
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_System_Console"] }

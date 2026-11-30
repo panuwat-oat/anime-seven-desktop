@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dl-usage"
+description = "Enables the dl_usage command without any pre-configured scope."
+commands.allow = ["dl_usage"]
+
+[[permission]]
+identifier = "deny-dl-usage"
+description = "Denies the dl_usage command without any pre-configured scope."
+commands.deny = ["dl_usage"]

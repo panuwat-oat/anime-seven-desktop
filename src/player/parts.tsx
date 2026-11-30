@@ -3,6 +3,9 @@ import { Check, Keyboard, LoaderCircle, RefreshCw, TriangleAlert, X, ArrowLeft }
 import { formatTime, seekSegments } from './format'
 import { UP_NEXT_MS, type PlayerController, type PlayerEpisode, type UiState } from './controller'
 import type { ThumbCue } from './vtt'
+import { DlBadge } from '../components/DlBadge'
+import { useDl } from '../hooks/downloads'
+import { dlKey, markOf } from '../lib/downloads'
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
@@ -120,7 +123,8 @@ function Thumb({ cue }: { cue: ThumbCue }) {
 
 // ------------------------------------------------------------------ episode panel
 
-export function EpisodePanel({ ui, episodes, onPick, onClose }: { ui: UiState; episodes: PlayerEpisode[]; onPick: (ep: number) => void; onClose: () => void }) {
+export function EpisodePanel({ ui, episodes, slug, onPick, onClose }: { ui: UiState; episodes: PlayerEpisode[]; slug?: string; onPick: (ep: number) => void; onClose: () => void }) {
+  const dl = useDl()
   const sorted = [...episodes].sort((a, b) => a.ep - b.ep)
   const curRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -150,6 +154,8 @@ export function EpisodePanel({ ui, episodes, onPick, onClose }: { ui: UiState; e
             : e.ep === ui.curRec?.ep && (ui.curRec?.pos ?? 0) > 0 ? `ดูค้างที่ ${formatTime(ui.curRec?.pos ?? 0)}`
             : e.compilation ? 'คลิปรวม' : ''
           const thumb = cur ? ui.poster ?? e.thumb : e.thumb
+          const st = slug ? dl[dlKey(slug, e.ep)] : undefined
+          const mark = markOf(st)
           return (
             <button
               key={e.ep}
@@ -160,6 +166,7 @@ export function EpisodePanel({ ui, episodes, onPick, onClose }: { ui: UiState; e
             >
               <span className="th" style={thumb ? { backgroundImage: `url("${thumb}")` } : undefined}>
                 {!thumb && <em>{e.ep}</em>}
+                {mark !== 'none' && <DlBadge mark={mark} percent={st?.percent} />}
                 {progress > 0 && <span className="prog"><i style={{ width: `${progress * 100}%` }} /></span>}
               </span>
               <span className="tx">

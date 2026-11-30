@@ -109,6 +109,11 @@ export interface UiState {
   prefetchedEp: number | null
 }
 
+/** `navigator.onLine === false` (undefined where there is no navigator, e.g. unit tests). */
+export function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
+}
+
 export const UP_NEXT_MS = 10000
 const SAVE_EVERY_MS = 5000
 const TICK_MS = 250
@@ -302,23 +307,35 @@ export class PlayerController {
         const id = videoIdOf(episode.url)
         if (!id) throw { kind: 'Parse', message: 'ลิงก์ YouTube ไม่ถูกต้อง' } satisfies A7Error
         src = id
-      } else if (fa) {
-        // never prefetched or cached: resolved fresh each time
-        info = await this.a7.videoFairy(episode.url)
+      } else if (isOffline()) {
+        // no network: only a finished download can play, straight from disk
+        const local = await this.offlineSrc(ep)
         if (!alive()) return
-        src = info.src
-        poster = info.poster
-      } else if (hd) {
-        // never prefetched or cached: the link is bound to the User-Agent and expires
-        info = await this.a7.video4hd(episode.url)
-        if (!alive()) return
-        src = info.src
-        poster = info.poster
+        if (!local) throw { kind: 'NotFound', message: `ตอน ${ep} ยังไม่ได้โหลด · ต้องต่อเน็ตก่อนถึงจะดูตอนนี้ได้` } satisfies A7Error
+        src = local
       } else {
-        info = (await this.takePrefetch(ep)) ?? (await this.a7.video(episode.playId))
-        if (!alive()) return
-        src = info.src
-        poster = info.poster
+        try {
+          if (fa) {
+            // never prefetched or cached: resolved fresh each time
+            info = await this.a7.videoFairy(episode.url)
+          } else if (hd) {
+            // never prefetched or cached: the link is bound to the User-Agent and expires
+            info = await this.a7.video4hd(episode.url)
+          } else {
+            info = (await this.takePrefetch(ep)) ?? (await this.a7.video(episode.playId))
+          }
+          if (!alive()) return
+          src = info.src
+          poster = info.poster
+        } catch (e) {
+          if (!alive()) return
+          // resolving failed (site down / link gone) but the episode is on disk: play that
+          const local = await this.offlineSrc(ep)
+          if (!alive()) return
+          if (!local) throw e
+          info = null
+          src = local
+        }
       }
       this.set({ loadStep: 2, poster: poster ?? episode.thumb ?? null })
       this.skip.reset(introStart, st.introEnd, st.outroSkip, resume)
@@ -359,7 +376,7 @@ export class PlayerController {
 
   /** Resolve ep+1's video link in the background so switching is instant. */
   private prefetchNext(): void {
-    if (this.props.youtube || this.props.fourHd || this.props.fairy) return
+    if (this.props.youtube || this.props.fourHd || this.props.fairy || isOffline()) return
     const n = this.state.nextEp
     if (n == null || this.prefetch?.ep === n) return
     const episode = this.eps.find((e) => e.ep === n)
@@ -369,6 +386,15 @@ export class PlayerController {
     void p.then((v) => {
       if (v && !this.destroyed && this.prefetch?.ep === n) this.set({ prefetchedEp: n })
     })
+  }
+
+  /** a7v:// URL of a finished download of this episode, null when there is none (or downloads are unavailable). */
+  private async offlineSrc(ep: number): Promise<string | null> {
+    try {
+      return (await this.a7.dl?.offlineSrc(`${this.slug}#${ep}`)) ?? null
+    } catch {
+      return null
+    }
   }
 
   private async takePrefetch(ep: number): Promise<VideoInfo | null> {

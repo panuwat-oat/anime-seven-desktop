@@ -1,6 +1,6 @@
 //! `#[tauri::command]`s backing the `window.a7` contract (src/a7.ts), app state and event helpers.
 //! Events: "history" (History), "sync" (SyncState), "update" (UpdateState), "mediakey" ('playpause'|'next'|'prev'),
-//! "mini" (bool).
+//! "mini" (bool), "dl" (downloads index without file lists), "dlmove" (download folder move progress).
 use crate::client::Client;
 use crate::error::{A7Error, Kind, Res};
 use crate::gist::{ConnectResult, GistSync, SyncState};
@@ -9,6 +9,8 @@ use crate::net::Net;
 use crate::parsers::{SeriesCard, SeriesDetail};
 use crate::store::{HistoryStore, Settings, SettingsStore};
 use crate::videoproto;
+use crate::dl_worker::{DlManager, EnqueueItem, EnqueueResult};
+use crate::downloads::{DlStatus, Usage};
 use crate::fairy::FairyCatalog;
 use crate::fourhd::HdCatalog;
 use crate::ytcatalog::YtCatalog;
@@ -27,6 +29,7 @@ pub struct AppState {
     pub store: Arc<HistoryStore>,
     pub settings: SettingsStore,
     pub gist: Arc<GistSync>,
+    pub dl: Arc<DlManager>,
     pub update: Mutex<UpdateInner>,
     pub mini: Mutex<MiniState>,
 }
@@ -200,6 +203,100 @@ pub fn settings_get(st: S<'_>) -> Settings {
 #[tauri::command]
 pub fn settings_set(st: S<'_>, partial: Value) -> Settings {
     st.settings.set(&partial)
+}
+
+// ---------------------------------------------------------------- offline downloads
+
+#[tauri::command]
+pub fn dl_list(st: S<'_>) -> std::collections::BTreeMap<String, DlStatus> {
+    st.dl.statuses()
+}
+
+#[tauri::command]
+pub fn dl_enqueue(st: S<'_>, items: Vec<EnqueueItem>) -> EnqueueResult {
+    st.dl.enqueue(items)
+}
+
+#[tauri::command]
+pub fn dl_pause(st: S<'_>, key: String) {
+    st.dl.pause(&key);
+}
+
+#[tauri::command]
+pub fn dl_resume(st: S<'_>, key: String) {
+    st.dl.resume(&key);
+}
+
+#[tauri::command]
+pub fn dl_cancel(st: S<'_>, key: String) {
+    st.dl.cancel(&key);
+}
+
+/// Deletes the files of an episode (any state).
+#[tauri::command]
+pub fn dl_remove(st: S<'_>, key: String) -> bool {
+    st.dl.remove(&key)
+}
+
+#[tauri::command]
+pub fn dl_remove_series(st: S<'_>, slug: String) -> usize {
+    st.dl.remove_series(&slug)
+}
+
+#[tauri::command]
+pub fn dl_make_auto(st: S<'_>, key: String) {
+    st.dl.make_auto(&key);
+}
+
+#[tauri::command]
+pub fn dl_keep(st: S<'_>, key: String) {
+    st.dl.keep(&key);
+}
+
+#[tauri::command]
+pub fn dl_retry(st: S<'_>, key: String) {
+    st.dl.retry(&key);
+}
+
+#[tauri::command]
+pub fn dl_usage(st: S<'_>) -> Usage {
+    st.dl.usage()
+}
+
+#[tauri::command]
+pub fn dl_settings(st: S<'_>) -> Value {
+    st.dl.settings()
+}
+
+#[tauri::command]
+pub fn dl_set_settings(st: S<'_>, partial: Value) -> Value {
+    st.dl.set_settings(&partial)
+}
+
+#[tauri::command]
+pub async fn dl_move_dir(st: S<'_>, new_dir: String) -> Res<()> {
+    st.dl.move_dir(new_dir).await.map_err(A7Error::network)
+}
+
+#[tauri::command]
+pub fn dl_open_folder(app: AppHandle, st: S<'_>) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = st.dl.store.root();
+    let _ = std::fs::create_dir_all(&dir);
+    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| A7Error::network(e.to_string()))
+}
+
+/// Folder picker; None when the user cancels.
+#[tauri::command]
+pub async fn dl_pick_dir(app: AppHandle, st: S<'_>) -> Res<Option<String>> {
+    let start = st.dl.store.root();
+    Ok(crate::folder_dialog::pick_folder(&app, start).map(|p| p.to_string_lossy().to_string()))
+}
+
+/// `a7v://` URL of a finished download (null when the episode is not downloaded).
+#[tauri::command]
+pub fn dl_offline_src(st: S<'_>, key: String) -> Option<String> {
+    st.dl.offline_src(&key)
 }
 
 // ---------------------------------------------------------------- update

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dl-set-settings"
+description = "Enables the dl_set_settings command without any pre-configured scope."
+commands.allow = ["dl_set_settings"]
+
+[[permission]]
+identifier = "deny-dl-set-settings"
+description = "Denies the dl_set_settings command without any pre-configured scope."
+commands.deny = ["dl_set_settings"]

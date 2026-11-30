@@ -102,7 +102,35 @@ settings.get(); settings.set(partial)                    // autoNext, rate, mini
 update.check(); update.install(); onUpdate(cb)           // Idle|Checking|UpToDate|Available|Downloading(pct)|Ready(ver)|Failed
 win.mini(on:boolean); win.pin(on); win.fullscreen(on?); onMediaKey(cb)  // 'playpause'|'next'|'prev'
 appVersion(): string
+dl.*                                                    // offline downloads, see below
 ```
+
+### Offline downloads (`window.a7.dl`, spec: docs/offline-download.md)
+
+Keys are `"<slug>#<ep>"` (same slugs / numbers as history). States: `queued | downloading | paused | done | failed`.
+`manual` = chosen by hand (never auto-deleted), otherwise automatic prefetch. YouTube (`yt-*`) cannot be downloaded.
+
+```ts
+dl.list(): Promise<Record<key, DlStatus>>       // DlStatus = {state, bytes, percent, manual, updatedMs, playId, url, seriesId,
+                                                //   seriesTitle, poster, error, manifestUrl, speed}   (no file list)
+dl.onChange(cb)                                 // event "dl": the whole index on every state change, progress ~2/s
+dl.enqueue(items: {slug, ep, playId, url, seriesId, seriesTitle, poster}[]): Promise<{queued, refused}>
+                                                // refused = manual bytes + estimate > cap, or estimate > free disk ("พื้นที่ไม่พอ")
+dl.pause(key) / dl.resume(key) / dl.retry(key)
+dl.cancel(key)                                  // unfinished only: stop, forget, delete partial files
+dl.remove(key) / dl.removeSeries(slug)          // delete files of finished episodes (remove: any state)
+dl.makeAuto(key) / dl.keep(key)                 // manual -> automatic ("ให้ลบเองหลังดูจบ") / automatic -> manual ("เก็บไว้")
+dl.usage(): Promise<{total, manual, auto, freeDisk, cap}>
+dl.settings(): Promise<{autoPrefetch, capGb, dir}> ; dl.setSettings({autoPrefetch?, capGb?})   // capGb 25 | 50 | 100, default 50
+dl.moveDir(newDir) ; dl.onMove(cb)              // moves every file, event "dlmove" {done, total, finished, error?}
+dl.openFolder() ; dl.pickDir(): Promise<string|null>   // folder dialog (tauri-plugin-dialog)
+dl.offlineSrc(key): Promise<string|null>        // to_proto_url(manifestUrl) when Done
+```
+
+Backend: `downloads.rs` (store `<dir>/files/<sha256(storeKey)>` + `index.json`, budget, planner, HLS helpers),
+`dl_worker.rs` (downloader, one-at-a-time worker, re-plan timer, `DlManager`), `folder_dialog.rs`. `videoproto::handle_with`
+looks every request up in the store first, so downloaded episodes play from disk (offline or online). Settings live in
+`downloads-settings.json` (app data dir); the default directory is `<app_local_data_dir>/downloads`.
 
 Errors cross IPC as `{kind: 'NotFound'|'Blocked'|'Network'|'Parse', message}` (Rust returns a serializable
 error; the shim rethrows it as an Error with `.kind`).
