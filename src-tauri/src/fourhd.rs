@@ -22,7 +22,7 @@ const SITE_REFERER: &str = "https://4hd.me/";
 const NOT_FOUND_MSG: &str = "หาลิงก์ผู้เล่นของ 4hd ไม่เจอ";
 
 pub fn is_4hd(id: i64) -> bool {
-    id >= BASE_ID
+    (BASE_ID..crate::fairy::BASE_ID).contains(&id)
 }
 
 /// Only 4hd.me episode pages are ever resolved (the command takes a URL from the page).
@@ -169,6 +169,7 @@ pub fn detail_of(entry: &Entry, html: &str) -> Res<SeriesDetail> {
         youtube: false,
         channel: String::new(),
         fourhd: true,
+        fairy: false,
         source_url: Some(entry.show_url.clone()),
         default_skip: Some((entry.intro_end, entry.outro_skip)),
     })

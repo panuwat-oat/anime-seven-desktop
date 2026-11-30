@@ -13,7 +13,7 @@ export function ytSlug(c: SeriesCard): string {
   return c.slug || 'yt-' + c.url.replace(/^yt:\/\//, '')
 }
 
-/** `catalog` = every catalog card (YouTube + 4hd): their `slug` ties a history record to its series id. */
+/** `catalog` = every catalog card (YouTube + FairyAnime + 4hd): their `slug` ties a history record to its series id. */
 export function buildEntries(h: History, catalog: SeriesCard[]): Entry[] {
   return Object.entries(h)
     .filter(([, r]) => !r.deleted)
@@ -34,9 +34,13 @@ export function isHdSlug(slug: string): boolean {
   return slug.startsWith('4hd-')
 }
 
-/** Series whose card lives in a catalog row of the home screen (YouTube or 4hd). */
+export function isFairySlug(slug: string): boolean {
+  return slug.startsWith('fa-')
+}
+
+/** Series whose card lives in a catalog row of the home screen (YouTube, FairyAnime or 4hd). */
 export function isCatalogSlug(slug: string): boolean {
-  return isYtSlug(slug) || isHdSlug(slug)
+  return isYtSlug(slug) || isHdSlug(slug) || isFairySlug(slug)
 }
 
 /** i.ytimg.com thumbnail of a YouTube watch / youtu.be / embed URL (or a bare 11-char id). */
@@ -51,6 +55,10 @@ export function ytThumb(url: string | undefined | null): string | undefined {
  * falling back to a thumbnail of the recorded video; web series use the series page poster, then the record's.
  */
 export function posterFor(e: Entry, d: SeriesDetail | undefined | null, catalog: SeriesCard[]): string | undefined {
+  if (isFairySlug(e.slug)) {
+    const card = catalog.find((c) => ytSlug(c) === e.slug)
+    return card?.posterUrl || (d?.fairy ? d.posterUrl : '') || undefined
+  }
   if (isHdSlug(e.slug)) {
     const card = catalog.find((c) => ytSlug(c) === e.slug)
     return card?.posterUrl || (d?.fourhd ? d.posterUrl : '') || undefined
@@ -77,7 +85,7 @@ export function cardSubtitle(e: Entry, d: SeriesDetail | undefined | null): stri
   const ep = Number(r.ep ?? 1)
   const label = epName(epOf(d, ep), ep)
   const hasNext = resumeTarget(r, d).next
-  const lang = d && !d.youtube && !d.fourhd && d.sub && !d.dub ? ' · ซับไทย' : ''
+  const lang = d && !d.youtube && !d.fourhd && !d.fairy && d.sub && !d.dub ? ' · ซับไทย' : ''
   if (r.done) return hasNext ? `ดูจบ${label} → ${nextLabel(d, ep)}` : `ดูจบ${label}`
   const dur = Number(r.dur ?? 0)
   if (dur > 0) {

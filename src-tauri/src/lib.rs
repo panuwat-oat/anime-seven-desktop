@@ -2,6 +2,7 @@ pub mod cf;
 pub mod client;
 pub mod commands;
 pub mod error;
+pub mod fairy;
 pub mod fourhd;
 pub mod gist;
 pub mod history;
@@ -100,7 +101,8 @@ pub fn run() {
 
             let yt = Arc::new(ytcatalog::YtCatalog::new(Some(dir.join("youtube.json"))));
             let hd = Arc::new(fourhd::HdCatalog::new(Some(dir.join("4hd.json"))));
-            let client = client::Client::new(net.clone(), yt.clone(), hd.clone());
+            let fa = Arc::new(fairy::FairyCatalog::new(Some(dir.join("fairy.json"))));
+            let client = client::Client::new(net.clone(), yt.clone(), hd.clone(), fa.clone());
             client.set_cf(cf::make(handle.clone(), net.clone()));
             let store = Arc::new(store::HistoryStore::new(dir.join("history.json")));
             let secrets: Arc<dyn store::Secrets> = Arc::new(store::KeyringSecrets::new());
@@ -129,6 +131,7 @@ pub fn run() {
                 client: client.clone(),
                 yt: yt.clone(),
                 hd: hd.clone(),
+                fa: fa.clone(),
                 store: store.clone(),
                 settings: store::SettingsStore::new(dir.join("settings.json")),
                 gist: gist.clone(),
@@ -138,10 +141,11 @@ pub fn run() {
 
             // refresh the YouTube catalog and pull the gist in the background
             {
-                let (yt, hd, net, gist) = (yt.clone(), hd.clone(), net.clone(), gist.clone());
+                let (yt, hd, fa, net, gist) = (yt.clone(), hd.clone(), fa.clone(), net.clone(), gist.clone());
                 tauri::async_runtime::spawn(async move {
                     yt.refresh(&net).await;
                     hd.refresh(&net).await;
+                    fa.refresh(&net).await;
                     let _ = gist.pull().await;
                 });
             }
@@ -201,8 +205,10 @@ pub fn run() {
             commands::search,
             commands::yt_catalog,
             commands::hd_catalog,
+            commands::fairy_catalog,
             commands::video,
             commands::video_4hd,
+            commands::video_fairy,
             commands::history_get,
             commands::history_progress,
             commands::history_mark_watched,

@@ -19,6 +19,9 @@ export interface SkipTimes {
   outroSkip: number
 }
 
+/** Same text the backend raises when resolving a FairyAnime episode fails. */
+export const FAIRY_GONE = 'ไฟล์วิดีโอตอนนี้หายจากต้นทางแล้ว'
+
 export interface PlayerProps {
   seriesId: number
   slug: string
@@ -32,6 +35,8 @@ export interface PlayerProps {
   youtube?: boolean
   /** 4hd.me series: episodes are resolved by page URL (`a7.video4hd`), hls engine, no prefetch. */
   fourHd?: boolean
+  /** FairyAnime series: episodes are resolved by watch-page URL (`a7.videoFairy`), hls engine, no prefetch. */
+  fairy?: boolean
   /** History `seriesUrl` for catalog series that are not on anime-seven (the 4hd.me show page). */
   seriesUrl?: string
   /** Force the compact mini layout (also used automatically for small containers). */
@@ -139,7 +144,8 @@ export class PlayerController {
     this.slug = props.slug
     this.engine.onError = (msg) => {
       this.saveProgress()
-      this.fail(msg)
+      // FairyAnime files die at the source (playlist or segment 404): one clear message instead of the HTTP details
+      this.fail(this.props.fairy ? FAIRY_GONE : msg)
     }
   }
 
@@ -252,11 +258,12 @@ export class PlayerController {
       const introStart = episode.opEnd != null ? episode.opStart ?? 0 : 0
       const yt = !!this.props.youtube
       const hd = !!this.props.fourHd
+      const fa = !!this.props.fairy
       // catalog series (YouTube / 4hd) show the full title + the episode label instead of the EN/TH title split
-      const labeled = yt || hd
+      const labeled = yt || hd || fa
       this.writeProgress(ep, {
         title: this.props.title,
-        seriesUrl: hd ? this.props.seriesUrl : yt ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
+        seriesUrl: hd ? this.props.seriesUrl : yt || fa ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
         pos: Math.floor(resume),
         dur: sameEp ? prev?.dur ?? 0 : 0,
         done: false
@@ -282,6 +289,12 @@ export class PlayerController {
         const id = videoIdOf(episode.url)
         if (!id) throw { kind: 'Parse', message: 'ลิงก์ YouTube ไม่ถูกต้อง' } satisfies A7Error
         src = id
+      } else if (fa) {
+        // never prefetched or cached: resolved fresh each time
+        info = await this.a7.videoFairy(episode.url)
+        if (!alive()) return
+        src = info.src
+        poster = info.poster
       } else if (hd) {
         // never prefetched or cached: the link is bound to the User-Agent and expires
         info = await this.a7.video4hd(episode.url)
@@ -333,7 +346,7 @@ export class PlayerController {
 
   /** Resolve ep+1's video link in the background so switching is instant. */
   private prefetchNext(): void {
-    if (this.props.youtube || this.props.fourHd) return
+    if (this.props.youtube || this.props.fourHd || this.props.fairy) return
     const n = this.state.nextEp
     if (n == null || this.prefetch?.ep === n) return
     const episode = this.eps.find((e) => e.ep === n)

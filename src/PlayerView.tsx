@@ -68,13 +68,14 @@ export function PlayerView({ req, mini, onExit }: { req: PlayRequest; mini: bool
         seriesId={detail.id}
         slug={req.slug}
         title={detail.title}
-        subtitle={detail.youtube ? 'พากย์ไทย (YouTube)' : detail.fourhd ? 'พากย์ไทย (4hd.me)' : detail.dub ? 'พากย์ไทย' : detail.sub ? 'ซับไทย' : undefined}
+        subtitle={detail.youtube ? 'พากย์ไทย (YouTube)' : detail.fairy ? 'พากย์ไทย (FairyAnime)' : detail.fourhd ? 'พากย์ไทย (4hd.me)' : detail.dub ? 'พากย์ไทย' : detail.sub ? 'ซับไทย' : undefined}
         episodes={detail.episodes as PlayerEpisode[]}
         ep={ep}
         startPos={req.startPos}
         skip={skip}
         youtube={detail.youtube}
         fourHd={detail.fourhd}
+        fairy={detail.fairy}
         seriesUrl={detail.sourceUrl}
         mini={mini}
         onExit={onExit}

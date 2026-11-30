@@ -3,7 +3,7 @@ import { Cloud, List, Play, Scissors, Search, Trash2 } from 'lucide-react'
 import type { SeriesCard, SeriesDetail } from '../shared-types'
 import { useAppData } from '../hooks/appData'
 import { useNav } from '../hooks/nav'
-import { buildEntries, cardSubtitle, epOf, isCatalogSlug, isHdSlug, langText, posterFor, ytSlug, type Entry } from '../lib/entries'
+import { buildEntries, cardSubtitle, epOf, isCatalogSlug, isFairySlug, isHdSlug, langText, posterFor, ytSlug, type Entry } from '../lib/entries'
 import { errorText, fmtTime, skipFor } from '../lib/format'
 import { epName, progressOf, resumeTarget } from '../lib/resume'
 import { fetchSeries, peekSeries, useWarmSeries } from '../lib/seriesCache'
@@ -18,6 +18,8 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
   const [ytErr, setYtErr] = useState<unknown>(null)
   const [hd, setHd] = useState<SeriesCard[] | null>(null)
   const [hdErr, setHdErr] = useState<unknown>(null)
+  const [fa, setFa] = useState<SeriesCard[] | null>(null)
+  const [faErr, setFaErr] = useState<unknown>(null)
   const [web, setWeb] = useState<{ cards?: SeriesCard[]; error?: unknown } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; entry: Entry } | null>(null)
   const [skipFor_, setSkipFor] = useState<Entry | null>(null)
@@ -40,7 +42,16 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
   }, [])
   useEffect(loadHd, [loadHd])
 
-  const catalog = useMemo(() => [...(yt ?? []), ...(hd ?? [])], [yt, hd])
+  const loadFa = useCallback(() => {
+    setFaErr(null)
+    window.a7.fairyCatalog().then(setFa).catch((e) => {
+      setFa([])
+      setFaErr(e)
+    })
+  }, [])
+  useEffect(loadFa, [loadFa])
+
+  const catalog = useMemo(() => [...(yt ?? []), ...(fa ?? []), ...(hd ?? [])], [yt, fa, hd])
   const entries = useMemo(() => buildEntries(history, catalog), [history, catalog])
   // catalog cards show the season count, which only the live show page knows
   useWarmSeries([...entries.slice(0, 12).map((e) => e.seriesId), ...(hd ?? []).map((c) => c.id)].filter((n): n is number => n !== null))
@@ -71,7 +82,7 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
   }
 
   const hero = entries[0]
-  const heroSource = !hero ? undefined : isHdSlug(hero.slug) ? '4hd.me' : isCatalogSlug(hero.slug) ? 'YouTube' : undefined
+  const heroSource = !hero ? undefined : isHdSlug(hero.slug) ? '4hd.me' : isFairySlug(hero.slug) ? 'FairyAnime' : isCatalogSlug(hero.slug) ? 'YouTube' : undefined
   const watching = entries.filter((e, i) => i > 0 && !isCatalogSlug(e.slug))
 
   const openMenu = (ev: React.MouseEvent, entry: Entry) => {
@@ -155,6 +166,33 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
         </>
       )}
 
+      {(fa === null || fa.length > 0 || faErr !== null) && (
+        <>
+          <SectionHeader title="พากย์ไทยจาก FairyAnime" trailing="fairyanime.net" />
+          {fa === null ? (
+            <div className="center-pad small"><Spinner /></div>
+          ) : faErr !== null ? (
+            <div className="pad-x"><ErrorBox message={errorText(faErr)} onRetry={loadFa} /></div>
+          ) : (
+            <div className="cards">
+              {fa.map((c) => {
+                const entry = entries.find((e) => e.slug === ytSlug(c))
+                return (
+                  <YtCard
+                    key={c.id}
+                    card={c}
+                    entry={entry}
+                    onOpen={() => nav.push({ kind: 'series', id: c.id })}
+                    onPlay={() => entry && void play(entry)}
+                    onMenu={entry ? (ev) => openMenu(ev, entry) : undefined}
+                  />
+                )
+              })}
+            </div>
+          )}
+        </>
+      )}
+
       {(hd === null || hd.length > 0 || hdErr !== null) && (
         <>
           <SectionHeader title="ซีรีส์ฝรั่ง พากย์ไทย" trailing="4hd.me" />
@@ -202,7 +240,7 @@ function useDetail(e: Entry | undefined): SeriesDetail | undefined {
 
 function Hero({ entry, yt, source, onPlay, onOpen, onMenu }: {
   entry: Entry
-  /** every catalog card (YouTube + 4hd) */
+  /** every catalog card (YouTube + FairyAnime + 4hd) */
   yt: SeriesCard[]
   /** set for catalog series: where the video comes from */
   source?: string

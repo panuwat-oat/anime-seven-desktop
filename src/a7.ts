@@ -67,6 +67,8 @@ export const a7: A7Api & A7Extra = {
   hdCatalog: () => call<SeriesCard[]>('hd_catalog'),
   video: (playId) => call<VideoInfo>('video', { playId }),
   video4hd: (url) => call<VideoInfo>('video_4hd', { url }),
+  fairyCatalog: () => call<SeriesCard[]>('fairy_catalog'),
+  videoFairy: (url) => call<VideoInfo>('video_fairy', { url }),
   /** YouTube episode: the IFrame API runs in the page itself (origin http://tauri.localhost); this is the plain embed URL. */
   ytEmbed: async (videoId, start = 0) =>
     `https://www.youtube.com/embed/${videoId}?enablejsapi=1&playsinline=1&rel=0&start=${Math.floor(start)}&origin=${encodeURIComponent(location.origin)}`,

@@ -9,6 +9,7 @@ use crate::net::Net;
 use crate::parsers::{SeriesCard, SeriesDetail};
 use crate::store::{HistoryStore, Settings, SettingsStore};
 use crate::videoproto;
+use crate::fairy::FairyCatalog;
 use crate::fourhd::HdCatalog;
 use crate::ytcatalog::YtCatalog;
 use serde::Serialize;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub client: Arc<Client>,
     pub yt: Arc<YtCatalog>,
     pub hd: Arc<HdCatalog>,
+    pub fa: Arc<FairyCatalog>,
     pub store: Arc<HistoryStore>,
     pub settings: SettingsStore,
     pub gist: Arc<GistSync>,
@@ -101,6 +103,11 @@ pub async fn hd_catalog(st: S<'_>) -> Res<Vec<SeriesCard>> {
     Ok(st.hd.cards())
 }
 
+#[tauri::command]
+pub async fn fairy_catalog(st: S<'_>) -> Res<Vec<SeriesCard>> {
+    Ok(st.fa.cards())
+}
+
 pub async fn video_info(client: &Client, play_id: i64) -> Res<VideoInfo> {
     let v = client.video_source(play_id).await?;
     Ok(VideoInfo {
@@ -120,6 +127,13 @@ pub async fn video(st: S<'_>, play_id: i64) -> Res<VideoInfo> {
 pub async fn video_4hd(st: S<'_>, url: String) -> Res<VideoInfo> {
     let m = st.client.fourhd_source(&url).await?;
     Ok(VideoInfo { src: videoproto::to_proto_url(&m.url), poster: None, preview_vtt: None })
+}
+
+/// FairyAnime episode (by its fairyanime.net watch URL) -> a7v:// master playlist; resolved fresh on every call.
+#[tauri::command]
+pub async fn video_fairy(st: S<'_>, url: String) -> Res<VideoInfo> {
+    let m = st.client.fairy_source(&url).await?;
+    Ok(VideoInfo { src: videoproto::to_proto_url(&m), poster: None, preview_vtt: None })
 }
 
 // ---------------------------------------------------------------- history

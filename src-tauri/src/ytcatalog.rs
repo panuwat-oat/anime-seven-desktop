@@ -108,6 +108,7 @@ pub fn parse(text: &str) -> Res<Vec<SeriesDetail>> {
                 youtube: true,
                 channel,
                 fourhd: false,
+                fairy: false,
                 source_url: None,
                 default_skip: Some((s.intro_end.unwrap_or(0), s.outro_skip.unwrap_or(0))),
             }

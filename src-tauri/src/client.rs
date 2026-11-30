@@ -3,6 +3,7 @@ use crate::cf::CfFn;
 use crate::error::{A7Error, Kind, Res};
 use crate::net::Net;
 use crate::parsers::{self as P, SeriesCard, SeriesDetail, VideoSource, BASE};
+use crate::fairy::{self, FairyCatalog};
 use crate::fourhd::{self, HdCatalog};
 use crate::ytcatalog::{self, YtCatalog};
 use std::sync::{Arc, RwLock};
@@ -11,12 +12,13 @@ pub struct Client {
     pub net: Arc<Net>,
     pub yt: Arc<YtCatalog>,
     pub hd: Arc<HdCatalog>,
+    pub fa: Arc<FairyCatalog>,
     cf: RwLock<Option<CfFn>>,
 }
 
 impl Client {
-    pub fn new(net: Arc<Net>, yt: Arc<YtCatalog>, hd: Arc<HdCatalog>) -> Arc<Client> {
-        Arc::new(Client { net, yt, hd, cf: RwLock::new(None) })
+    pub fn new(net: Arc<Net>, yt: Arc<YtCatalog>, hd: Arc<HdCatalog>, fa: Arc<FairyCatalog>) -> Arc<Client> {
+        Arc::new(Client { net, yt, hd, fa, cf: RwLock::new(None) })
     }
 
     pub fn set_cf(&self, f: CfFn) {
@@ -70,13 +72,19 @@ impl Client {
         if fourhd::is_4hd(id) {
             return self.hd.series(&self.net, id).await;
         }
+        if fairy::is_fairy(id) {
+            return self.fa.detail(id).ok_or_else(|| A7Error::new(Kind::NotFound, format!("no FairyAnime series {id}")));
+        }
         P::parse_series_detail(&self.get(&format!("{BASE}/{id}/"), None).await?, Some(id))
     }
 
     pub async fn search(&self, query: &str) -> Res<Vec<SeriesCard>> {
         let mut u = url::Url::parse(&format!("{BASE}/index.php")).unwrap();
         u.query_pairs_mut().append_pair("search", query);
-        Ok(P::parse_series_cards(&self.get_with_cf_fallback(u.as_str()).await?))
+        let mut cards = P::parse_series_cards(&self.get_with_cf_fallback(u.as_str()).await?);
+        // FairyAnime catalog titles that match are listed after the web results
+        cards.extend(self.fa.search(query));
+        Ok(cards)
     }
 
     pub async fn player_urls(&self, play_id: i64) -> Res<Vec<String>> {
@@ -87,6 +95,11 @@ impl Client {
     /// 4hd episode page -> master.m3u8 (always resolved fresh: the token is bound to the UA and expires in ~3 h).
     pub async fn fourhd_source(&self, episode_url: &str) -> Res<fourhd::Master> {
         fourhd::resolve(&self.net, episode_url).await
+    }
+
+    /// FairyAnime watch page -> HLS master playlist URL (always resolved fresh).
+    pub async fn fairy_source(&self, episode_url: &str) -> Res<String> {
+        fairy::resolve(&self.net, episode_url).await
     }
 
     pub async fn video_source(&self, play_id: i64) -> Res<VideoSource> {

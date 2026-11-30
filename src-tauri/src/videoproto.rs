@@ -43,7 +43,14 @@ pub fn is_segment_path(path: &str) -> bool {
 
 /// Only these hosts are ever proxied.
 pub fn is_allowed_host(host: &str) -> bool {
-    host == "animenani.com" || host.ends_with(".animenani.com") || is_plasma_host(host)
+    host == "animenani.com" || host.ends_with(".animenani.com") || is_plasma_host(host) || is_fairy_host(host)
+}
+
+/// FairyAnime HLS hosts: the playlists on `*.tonytonychopper.{net,com}` and the plain-TS segment hosts
+/// (`fa-newNN[-a].top`, `ani10.top`). No fake PNG header, Referer not needed, but `Accept: */*` is.
+pub fn is_fairy_host(host: &str) -> bool {
+    let under = |d: &str| host == d || host.strip_suffix(d).is_some_and(|p| p.ends_with('.'));
+    under("tonytonychopper.net") || under("tonytonychopper.com") || host == "ani10.top" || (host.starts_with("fa-new") && host.ends_with(".top"))
 }
 
 /// 4hd HLS hosts (`*.plasmacdn.com`): plain TS segments, token bound to FOURHD_UA, Referer not needed.
@@ -182,13 +189,16 @@ pub async fn handle(net: &Net, method: &str, path: &str, query: Option<&str>, ra
     let Ok(u) = Url::parse(&target) else { return fail(400, "bad url") };
     let plasma = u.host_str().map(is_plasma_host).unwrap_or(false);
     // anime-seven segments (/s/*.webp) carry a fake PNG header; plasmacdn segments are plain TS and go through as-is
-    let segment = !plasma && is_segment_path(u.path());
+    let fairy = u.host_str().map(is_fairy_host).unwrap_or(false);
+    let segment = !plasma && !fairy && is_segment_path(u.path());
 
     let mut last_err = String::new();
     for attempt in 0..2 {
         let mut rb = net.client.get(&target);
         rb = if plasma {
             rb.header("User-Agent", FOURHD_UA)
+        } else if fairy {
+            rb.header("User-Agent", net.ua()).header("Accept", "*/*")
         } else {
             rb.header("User-Agent", net.ua()).header("Referer", VIDEO_REFERER).header("Origin", VIDEO_ORIGIN)
         };
@@ -342,6 +352,39 @@ mod tests {
         assert!(is_allowed_host("cstr3-gera.plasmacdn.com") && is_allowed_host("plasmacdn.com"));
         assert!(!is_allowed_host("plasmacdn.com.evil.com") && !is_allowed_host("evilplasmacdn.com"));
         assert!(is_plasma_host("a.plasmacdn.com") && !is_plasma_host("cat.animenani.com"));
+    }
+
+    #[test]
+    fn fairy_hosts_allowed_but_not_lookalikes() {
+        for h in ["anime.tonytonychopper.net", "tonytonychopper.net", "streaming.tonytonychopper.com", "fa-new11-a.top", "fa-new01.top", "ani10.top"] {
+            assert!(is_allowed_host(h) && is_fairy_host(h), "{h}");
+        }
+        for h in ["tonytonychopper.net.evil.com", "eviltonytonychopper.net", "fa-new11-a.top.evil.com", "evil.top", "fa-new.example.com"] {
+            assert!(!is_allowed_host(h), "{h}");
+        }
+        assert!(!is_fairy_host("cat.animenani.com"));
+    }
+
+    #[test]
+    fn fairy_playlists_rewrite_and_segments_stay_plain_ts() {
+        let master = "#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080
+https://anime.tonytonychopper.net/quality2/JnvXvJf3/1080/
+";
+        let r = rewrite_m3u8(master, "https://anime.tonytonychopper.net/file2/JnvXvJf3/");
+        assert!(r.contains("
+http://a7v.localhost/anime.tonytonychopper.net/quality2/JnvXvJf3/1080/"), "{r}");
+        let media = "#EXTM3U
+#EXTINF:5.005000,
+https://fa-new11-a.top/v1/segment/10c38577489942bb528f9846044470d3/1080p/1080p0.webp
+";
+        let r = rewrite_m3u8(media, "https://anime.tonytonychopper.net/quality2/JnvXvJf3/1080/");
+        assert!(r.contains("
+http://a7v.localhost/fa-new11-a.top/v1/segment/10c38577489942bb528f9846044470d3/1080p/1080p0.webp"), "{r}");
+        // ...and the proxy path maps back to the https upstream
+        let u = Url::parse("http://a7v.localhost/fa-new11-a.top/v1/segment/x/1080p/1080p0.webp").unwrap();
+        assert_eq!(from_proto_path(u.path(), u.query()).as_deref(), Some("https://fa-new11-a.top/v1/segment/x/1080p/1080p0.webp"));
     }
 
     #[test]

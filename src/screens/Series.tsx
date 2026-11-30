@@ -80,7 +80,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: (msg: s
   const resumeName = epName(d.episodes.find((e) => e.ep === resumeEp), resumeEp)
 
   const play = (e: Episode) => {
-    if (!d.youtube && !d.fourhd && !e.playId) {
+    if (!d.youtube && !d.fourhd && !d.fairy && !e.playId) {
       flash('ตอนนี้ยังไม่มีลิงก์ให้เล่น')
       return
     }
@@ -152,6 +152,11 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: (msg: s
               <span className="chip">{d.seasons.length} ภาค</span>
               <span className="chip">{d.channel}</span>
             </>
+          ) : d.fairy ? (
+            <>
+              <span className="chip">พากย์ไทย</span>
+              <span className="chip">จาก FairyAnime</span>
+            </>
           ) : d.fourhd ? (
             <>
               <span className="chip">พากย์ไทย</span>
@@ -204,7 +209,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: (msg: s
           {tab.eps.map((e, i) => {
             const isCur = e.ep === curEp
             const seen = watched.has(e.ep) && !isCur
-            const isNew = !d.youtube && !d.fourhd && e.ep === lastEp && !watched.has(e.ep) && !isCur
+            const isNew = !d.youtube && !d.fourhd && !d.fairy && e.ep === lastEp && !watched.has(e.ep) && !isCur
             const dl = !!e.playId && prefetched.has(e.playId)
             const num = d.youtube || d.fourhd ? i + 1 : e.ep
             const name = epName(e, e.ep)

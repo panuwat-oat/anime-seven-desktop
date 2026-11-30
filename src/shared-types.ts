@@ -13,7 +13,7 @@ export interface SeriesCard {
   episodeRangeText: string
   /** true for entries from the YouTube catalog. */
   youtube?: boolean
-  /** History slug of a catalog entry (`yt-<key>` / `4hd-<key>`). */
+  /** History slug of a catalog entry (`yt-<key>` / `4hd-<key>` / `fa-<key>`). */
   slug?: string
 }
 
@@ -57,6 +57,8 @@ export interface SeriesDetail {
   channel: string
   /** 4hd.me series (Western TV, Thai dub): episode `url` is the 4hd.me page, resolved by `video4hd`; playId = 0. */
   fourhd?: boolean
+  /** FairyAnime series (Thai dub, ids 3_000_000+): episode `url` is the fairyanime.net watch page, resolved by `videoFairy`; playId = 0. */
+  fairy?: boolean
   /** 4hd only: the show page URL (history seriesUrl). */
   sourceUrl?: string
   /** Default (introEnd, outroSkip) for catalog series (YouTube / 4hd). */
@@ -165,6 +167,10 @@ export interface A7Api {
   video(playId: number): Promise<VideoInfo>
   /** 4hd episode by its 4hd.me page URL; the link is resolved fresh each call (token bound to the UA, ~3 h). */
   video4hd(url: string): Promise<VideoInfo>
+  /** FairyAnime catalog cards (ids 3_000_000+, slug `fa-<key>`, url = first watch page). */
+  fairyCatalog(): Promise<SeriesCard[]>
+  /** FairyAnime episode by its watch-page URL; resolved fresh each call. Fails with "ไฟล์วิดีโอตอนนี้หายจากต้นทางแล้ว" when the file is gone. */
+  videoFairy(url: string): Promise<VideoInfo>
   /** YouTube episode: videoId -> embed page URL to load in a <webview>/iframe. */
   ytEmbed(videoId: string, start?: number): Promise<string>
   history: {
