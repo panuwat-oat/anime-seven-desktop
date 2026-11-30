@@ -104,8 +104,8 @@ export const a7: A7Api & A7Extra = {
   },
   onUpdate: (cb) => on<UpdateState>('update', cb),
   win: {
-    mini: (on_) => call<void>('win_mini', { on: on_ }),
-    pin: (on_) => call<void>('win_pin', { on: on_ }),
+    mini: (on_) => call<boolean>('win_mini', { on: on_ }),
+    pin: (on_) => call<boolean>('win_pin', { on: on_ }),
     fullscreen: (on_) => call<boolean>('win_fullscreen', { on: on_ ?? null })
   },
   onMediaKey: (cb) => on<MediaKey>('mediakey', cb),

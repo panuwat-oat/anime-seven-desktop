@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PlayerController, type PlayerProps } from './controller'
+import type { EngineSnapshot, LoadOptions, PlayerEngine } from './engine'
+import type { A7Api, History } from '../shared-types'
+
+class FakeEngine implements PlayerEngine {
+  kind = 'hls' as const
+  onError: ((m: string) => void) | null = null
+  snap: EngineSnapshot = { pos: 0, dur: 0, buffered: 0, playing: false, buffering: false, ready: false, ended: false, adShowing: false }
+  loads: LoadOptions[] = []
+  seeks: number[] = []
+  load(o: LoadOptions) {
+    this.loads.push(o)
+    this.snap = { ...this.snap, pos: o.startSec, dur: 1260, ready: true, playing: true, ended: false }
+  }
+  play() { this.snap.playing = true }
+  pause() { this.snap.playing = false }
+  seek(s: number) { this.seeks.push(s); this.snap.pos = s }
+  setRate() {}
+  setVolume() {}
+  setMuted() {}
+  snapshot() { return { ...this.snap } }
+  stop() { this.snap = { ...this.snap, ready: false, playing: false, ended: false } }
+  destroy() {}
+}
+
+function makeA7() {
+  const calls = { progress: [] as unknown[], watched: [] as number[], video: [] as number[], skip: [] as unknown[] }
+  const hist: History = {}
+  const a7 = {
+    video: vi.fn(async (id: number) => { calls.video.push(id); return { src: `a7v://m/${id}` } }),
+    history: {
+      get: async () => hist,
+      progress: vi.fn(async (_s: string, p: unknown) => { calls.progress.push(p) }),
+      markWatched: vi.fn(async (_s: string, ep: number) => { calls.watched.push(ep) }),
+      setSkip: vi.fn(async (...a: unknown[]) => { calls.skip.push(a) }),
+      remove: async () => undefined
+    },
+    onHistory: () => () => undefined,
+    settings: { get: async () => ({ autoNext: true, rate: 1.5, miniOnMinimize: false, panelOpen: true, volume: 1, muted: false }), set: async (p: object) => p }
+  } as unknown as A7Api
+  return { a7, calls, hist }
+}
+
+const props = (over: Partial<PlayerProps> = {}): PlayerProps => ({
+  seriesId: 1,
+  slug: 's',
+  title: 'Swallowed Star มหาศึกล้างพิภพ',
+  episodes: [1, 2, 3].map((ep) => ({ ep, playId: 100 + ep, url: `u${ep}`, season: 0, label: '', compilation: false })),
+  ep: 2,
+  startPos: 0,
+  skip: { introEnd: 140, outroSkip: 180 },
+  onExit: () => undefined,
+  ...over
+})
+
+async function flush() {
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+}
+
+describe('PlayerController', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    ;(globalThis as unknown as { window: unknown }).window = globalThis
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('loads, skips the intro with a toast, then ED -> countdown -> next episode in place', async () => {
+    const { a7, calls } = makeA7()
+    const eng = new FakeEngine()
+    const changed: number[] = []
+    const c = new PlayerController(a7, eng, props({ onEpisodeChange: (e) => changed.push(e) }))
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+
+    let s = c.getSnapshot()
+    expect(s.phase).toBe('ready')
+    expect(s.ep).toBe(2)
+    expect(s.rate).toBe(1.5)
+    expect(s.prevEp).toBe(1)
+    expect(s.nextEp).toBe(3)
+    expect(eng.loads[0].src).toBe('a7v://m/102')
+    expect(calls.video).toContain(103) // prefetch of the next episode
+    expect(calls.video.filter((x) => x === 103)).toHaveLength(1)
+
+    // OP skip
+    expect(eng.seeks).toEqual([140])
+    expect(s.pill?.text).toBe('ข้าม OP ไปที่ 2:20 แล้ว')
+    expect(s.pill?.action).toBe('undoSkip')
+
+    // play into the ED zone (thr = 1260 - 180 = 1080)
+    eng.snap.pos = 1079
+    await vi.advanceTimersByTimeAsync(250)
+    eng.snap.pos = 1080.5
+    await vi.advanceTimersByTimeAsync(250)
+    s = c.getSnapshot()
+    expect(s.upNext?.ep).toBe(3)
+
+    await vi.advanceTimersByTimeAsync(3100)
+    await flush()
+    s = c.getSnapshot()
+    expect(s.upNext).toBeNull()
+    expect(s.ep).toBe(3)
+    expect(changed).toEqual([3])
+    expect(calls.watched).toContain(2) // auto switch marks the finished episode watched
+    expect(eng.loads[1].src).toBe('a7v://m/103') // prefetched result used
+    expect(calls.video.filter((x) => x === 103)).toHaveLength(1)
+    expect(eng.loads[1].rate).toBe(1.5) // speed kept
+    c.destroy()
+  })
+
+  it('Esc/"ดูเครดิต" cancels the countdown and ended does not fire it again', async () => {
+    const { a7 } = makeA7()
+    const eng = new FakeEngine()
+    const c = new PlayerController(a7, eng, props({ skip: { introEnd: 0, outroSkip: 180 } }))
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+    eng.snap.pos = 1079
+    await vi.advanceTimersByTimeAsync(250)
+    eng.snap.pos = 1081
+    await vi.advanceTimersByTimeAsync(250)
+    expect(c.getSnapshot().upNext).not.toBeNull()
+    c.cancelUpNext()
+    expect(c.getSnapshot().upNext).toBeNull()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(c.getSnapshot().ep).toBe(2)
+    eng.snap.ended = true
+    eng.snap.pos = 1260
+    await vi.advanceTimersByTimeAsync(500)
+    expect(c.getSnapshot().upNext).toBeNull()
+    c.destroy()
+  })
+
+  it('saves progress every 5 s, marks watched past 90%, and ended -> next', async () => {
+    const { a7, calls } = makeA7()
+    const eng = new FakeEngine()
+    const c = new PlayerController(a7, eng, props({ skip: { introEnd: 0, outroSkip: 0 }, ep: 3 }))
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+    const before = calls.progress.length
+    eng.snap.pos = 300
+    await vi.advanceTimersByTimeAsync(5200)
+    expect(calls.progress.length).toBeGreaterThan(before)
+    expect(calls.progress.at(-1)).toMatchObject({ pos: 300, dur: 1260, ep: 3 })
+    eng.snap.pos = 1200 // 95%
+    await vi.advanceTimersByTimeAsync(5200)
+    expect(calls.watched).toContain(3)
+    expect(calls.progress.at(-1)).toMatchObject({ done: true })
+    // last episode: ended shows "ตอนล่าสุดแล้ว" instead of a countdown
+    eng.snap.ended = true
+    await vi.advanceTimersByTimeAsync(300)
+    expect(c.getSnapshot().pill?.text).toBe('ตอนล่าสุดแล้ว')
+    expect(c.getSnapshot().upNext).toBeNull()
+    c.destroy()
+  })
+
+  it('resumes from startPos and marks OP / ED', async () => {
+    const { a7, calls } = makeA7()
+    const eng = new FakeEngine()
+    const c = new PlayerController(a7, eng, props({ startPos: 600 }))
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(eng.loads[0].startSec).toBe(600)
+    eng.snap.pos = 700.9
+    c.markOpEnd()
+    expect(calls.skip.at(-1)).toEqual(['s', 700, null])
+    expect(c.getSnapshot().introEnd).toBe(700)
+    c.markEdStart()
+    expect(calls.skip.at(-1)).toEqual(['s', null, 559])
+    c.destroy()
+  })
+
+  it('reports an A7 error and retries', async () => {
+    const { a7 } = makeA7()
+    ;(a7.video as ReturnType<typeof vi.fn>).mockRejectedValueOnce({ kind: 'Blocked', message: 'x' })
+    const eng = new FakeEngine()
+    const c = new PlayerController(a7, eng, props())
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(c.getSnapshot().phase).toBe('error')
+    expect(c.getSnapshot().errorText).toContain('Cloudflare')
+    c.retry()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(c.getSnapshot().phase).toBe('ready')
+    c.destroy()
+  })
+})

@@ -163,3 +163,11 @@ Ticket board: https://claude.ai/artifact/FMcJMYoWgsaRe7T7Qpd72S
   - **Updater**: `update.install()` downloads + installs (NSIS passive mode ends the process itself), emits
     Downloading(pct) -> Ready(version); the shim calls `relaunch()` as a fallback.
   - **Test layout**: fixtures in `src-tauri/tests/fixtures`; the gist history fixture is synthetic (no real watch data).
+- 2026-11-30 screens + player merged (`src/App.tsx` etc. from a7-ui-screens, `src/player/` from a7-ui-player; one shared
+  types file `src/shared-types.ts`). `src/Root.tsx` keeps the screens mounted (hidden) while `PlayerView` is open so Back
+  returns to the same screen; every play request remounts the player. `win.mini` / `win.pin` / `win.fullscreen` return the
+  new state. External `http(s)` links open through tauri-plugin-opener (`src/externalLinks.ts`). Window title follows the
+  episode while playing. The YouTube iframe is oversized/clipped so its own title/speed overlay never covers our back button.
+  The Cloudflare window must use the same `additional_browser_args` as the main window, otherwise WebView2 refuses to create
+  it (0x8007139F) and search fails with Blocked. A release exe can be inspected with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`.

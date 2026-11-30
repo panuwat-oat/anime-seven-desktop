@@ -56,7 +56,7 @@ pub async fn run(_app: AppHandle, client: Arc<Client>, yt: Arc<YtCatalog>, net: 
         match video_info(&client, ep.play_id).await {
             Ok(v) => {
                 r.check(v.src.starts_with("http://a7v.localhost/cat.animenani.com/"), "video(latest)", format!("playId={} ep={} src={}", ep.play_id, ep.ep, v.src));
-                r.check(v.preview_vtt.is_some() || v.poster.is_some(), "video poster/previewVtt", format!("poster={:?} previewVtt={:?}", v.poster, v.preview_vtt));
+                r.check(v.preview_vtt.is_some() || v.poster.is_some(), "video poster/previewVtt", format!("poster={} previewVtt={}", v.poster.as_deref().unwrap_or("-"), v.preview_vtt.as_deref().unwrap_or("-")));
                 proxy_chain(&mut r, &net, &v.src, v.preview_vtt.as_deref()).await;
             }
             Err(e) => r.check(false, "video(latest)", e.to_string()),

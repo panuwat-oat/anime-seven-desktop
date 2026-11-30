@@ -241,9 +241,10 @@ pub fn app_version(app: AppHandle) -> String {
 }
 
 #[tauri::command]
-pub async fn win_pin(app: AppHandle, on: bool) -> Res<()> {
+pub async fn win_pin(app: AppHandle, on: bool) -> Res<bool> {
     let w = app.get_webview_window("main").ok_or_else(|| A7Error::network("no window"))?;
-    w.set_always_on_top(on).map_err(|e| A7Error::network(e.to_string()))
+    w.set_always_on_top(on).map_err(|e| A7Error::network(e.to_string()))?;
+    Ok(on)
 }
 
 #[tauri::command]
@@ -258,9 +259,10 @@ pub async fn win_fullscreen(app: AppHandle, on: Option<bool>) -> Res<bool> {
 }
 
 #[tauri::command]
-pub async fn win_mini(app: AppHandle, on: bool) -> Res<()> {
+pub async fn win_mini(app: AppHandle, on: bool) -> Res<bool> {
     set_mini(&app, on);
-    Ok(())
+    let active = app.state::<AppState>().mini.lock().unwrap().active;
+    Ok(active)
 }
 
 const MINI_W: f64 = 440.0;

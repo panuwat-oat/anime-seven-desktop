@@ -178,8 +178,9 @@ export interface A7Api {
   }
   onUpdate(cb: (s: UpdateState) => void): () => void
   win: {
-    mini(on: boolean): Promise<void>
-    pin(on: boolean): Promise<void>
+    /** Both return the NEW state. */
+    mini(on: boolean): Promise<boolean>
+    pin(on: boolean): Promise<boolean>
     fullscreen(on?: boolean): Promise<boolean>
   }
   onMediaKey(cb: (k: MediaKey) => void): () => void

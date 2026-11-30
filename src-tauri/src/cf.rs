@@ -70,6 +70,7 @@ pub async fn fetch(app: AppHandle, net: Arc<Net>, url: String) -> Res<String> {
         .visible(false)
         .inner_size(1000.0, 760.0)
         .initialization_script(init_script(&id))
+        .additional_browser_args(&crate::browser_args())
         .build()
         .map_err(|e| A7Error::new(Kind::Blocked, format!("cannot open Cloudflare window: {e}")))?;
 

@@ -20,7 +20,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 
 /// Debug builds also open a CDP port so the page can be inspected / scripted from outside.
-fn browser_args() -> String {
+pub fn browser_args() -> String {
     if cfg!(debug_assertions) {
         format!("{BROWSER_ARGS} --remote-debugging-port=9222")
     } else {
@@ -61,6 +61,7 @@ pub fn run() {
     let app = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()

@@ -439,4 +439,16 @@ mod tests {
         assert!(c["n"].get("deleted").is_none());
         assert!(c["n"]["skip"].get("t").is_some());
     }
+
+    #[test]
+    fn set_skip_none_leaves_value_unchanged() {
+        let mut hh = set_skip_in(&History::new(), "s", Some(40.0), Some(90.0), 1);
+        hh = set_skip_in(&hh, "s", None, Some(120.0), 2);
+        assert_eq!(hh["s"]["skip"]["introEnd"], json!(40));
+        assert_eq!(hh["s"]["skip"]["outroSkip"], json!(120));
+        hh = set_skip_in(&hh, "s", Some(55.0), None, 3);
+        assert_eq!(hh["s"]["skip"]["introEnd"], json!(55));
+        assert_eq!(hh["s"]["skip"]["outroSkip"], json!(120));
+        assert_eq!(hh["s"]["skip"]["t"], json!(3));
+    }
 }

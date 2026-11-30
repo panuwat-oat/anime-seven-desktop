@@ -13,12 +13,6 @@ interface YTPlayer {
   getDuration(): number
   destroy(): void
 }
-declare global {
-  interface Window {
-    YT?: { Player: new (el: HTMLElement, o: unknown) => YTPlayer }
-    onYouTubeIframeAPIReady?: () => void
-  }
-}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

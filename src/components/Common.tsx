@@ -1,0 +1,33 @@
+import type { ReactNode } from 'react'
+import { TriangleAlert, RefreshCw } from 'lucide-react'
+
+export function Spinner() {
+  return <span className="spinner" role="status" aria-label="กำลังโหลด" />
+}
+
+export function ErrorBox({ message, onRetry, title = 'โหลดไม่สำเร็จ' }: { message: string; onRetry?: () => void; title?: string }) {
+  return (
+    <div className="errbox" role="alert">
+      <TriangleAlert size={28} />
+      <b>{title}</b>
+      <span>{message}</span>
+      {onRetry && (
+        <button className="btn sm sec" onClick={onRetry}><RefreshCw size={16} />ลองใหม่</button>
+      )}
+    </div>
+  )
+}
+
+export function SectionHeader({ title, trailing }: { title: string; trailing?: ReactNode }) {
+  return (
+    <div className="sec-h">
+      <h3>{title}</h3>
+      {trailing && <span className="tr">{trailing}</span>}
+    </div>
+  )
+}
+
+export function PosterImg({ src, alt }: { src?: string; alt: string }) {
+  if (!src) return null
+  return <img src={src} alt={alt} loading="lazy" draggable={false} />
+}

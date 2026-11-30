@@ -18,7 +18,8 @@ Plan and decisions: [docs/PLAN.md](docs/PLAN.md).
 npm install
 npm run tauri dev                      # vite on :1420 + the app (origin http://localhost:1420)
 npm run build                          # tsc + vite build -> dist/
-cd src-tauri && cargo test             # parsers, history merge, png strip, m3u8 rewrite, ...
+npm test                               # vitest: player controller / skip / format (21)
+cd src-tauri && cargo test            # parsers, history merge, png strip, m3u8 rewrite, ...
 cd src-tauri && cargo build --features custom-protocol   # debug exe that serves dist/ (origin http://tauri.localhost)
 src-tauri\target\debug\anime-seven-desktop.exe --selftest # live checks against the real site, prints PASS/FAIL
 ```
@@ -35,7 +36,7 @@ through the YouTube IFrame API, logs `currentTime` to `%TEMP%\a7-smoke.log` and 
 ```
 src-tauri/src   lib.rs (setup, plugins, window, media keys) net cf parsers client ytcatalog history store gist
                 videoproto (a7v scheme) commands selftest
-src             a7.ts (window.a7 shim over invoke/listen), shared-types.ts, smoke/ (temporary dev screen)
+src             main.tsx Root.tsx PlayerView.tsx a7.ts (window.a7 shim) shared-types.ts externalLinks.ts, screens (App, screens/, components/, hooks/, lib/), player/, smoke/ (dev only, `?smoke` under tauri dev)
 ```
 
 ## Release (placeholder)

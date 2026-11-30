@@ -1,0 +1,562 @@
+/**
+ * Playback brain: port of player/ui/PlayerViewModel.kt. Framework-free (React reads it through subscribe/getSnapshot).
+ * Drives a PlayerEngine (hls.js or YouTube) + SkipController, saves progress, prefetches the next episode.
+ */
+import { SkipController } from './skip'
+import type { PlayerEngine } from './engine'
+import { neighbourEp, splitTitle, formatTime } from './format'
+import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
+import { videoIdOf } from './youtubeEngine'
+import type { A7Api, A7Error, Episode, HistRecord, VideoInfo } from '../shared-types'
+
+export type PlayerEpisode = Episode & {
+  /** Optional thumbnail (episode list + next-episode card). */
+  thumb?: string
+}
+
+export interface SkipTimes {
+  introEnd: number
+  outroSkip: number
+}
+
+export interface PlayerProps {
+  seriesId: number
+  slug: string
+  /** Full series title ("Swallowed Star มหาศึกล้างพิภพ"). */
+  title: string
+  episodes: PlayerEpisode[]
+  ep: number
+  /** Resume position (s) for the first episode. */
+  startPos: number
+  skip: SkipTimes
+  youtube?: boolean
+  /** Force the compact mini layout (also used automatically for small containers). */
+  mini?: boolean
+  /** Subtitle under the title, e.g. "พากย์ไทย". */
+  subtitle?: string
+  onExit: () => void
+  onEpisodeChange?: (ep: number) => void
+}
+
+export type Phase = 'loading' | 'ready' | 'error'
+
+export interface Pill {
+  id: number
+  text: string
+  action?: 'undoSkip'
+}
+
+export interface UiState {
+  phase: Phase
+  /** 0 = opening page, 1 = finding the video link, 2 = starting playback. */
+  loadStep: number
+  startLabel: string
+  errorText: string
+  ep: number
+  epLabel: string
+  seriesTitle: string
+  subtitle: string
+  prevEp: number | null
+  nextEp: number | null
+  playing: boolean
+  buffering: boolean
+  pos: number
+  dur: number
+  buffered: number
+  adShowing: boolean
+  rate: number
+  volume: number
+  muted: boolean
+  autoNext: boolean
+  panelOpen: boolean
+  introEnd: number
+  outroSkip: number
+  pill: Pill | null
+  osd: { id: number; text: string } | null
+  upNext: { ep: number; progress: number } | null
+  poster: string | null
+  hasPreview: boolean
+  watched: number[]
+  curRec: HistRecord | null
+  prefetchedEp: number | null
+}
+
+export const UP_NEXT_MS = 3000
+const SAVE_EVERY_MS = 5000
+const TICK_MS = 250
+
+export const INITIAL_UI: UiState = {
+  phase: 'loading', loadStep: 0, startLabel: '', errorText: '', ep: 0, epLabel: '', seriesTitle: '', subtitle: '',
+  prevEp: null, nextEp: null, playing: false, buffering: false, pos: 0, dur: 0, buffered: 0, adShowing: false,
+  rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, introEnd: 0, outroSkip: 0, pill: null,
+  osd: null, upNext: null, poster: null, hasPreview: false, watched: [], curRec: null, prefetchedEp: null
+}
+
+export class PlayerController {
+  private state: UiState = INITIAL_UI
+  private listeners = new Set<() => void>()
+  private skip = new SkipController(0, 0, 0, 0)
+  private tickTimer: number | undefined
+  private upNextTimer: number | undefined
+  private pillTimer: number | undefined
+  private osdTimer: number | undefined
+  private seq = 0
+  private loadToken = 0
+  private lastSaveAt = 0
+  private endedHandled = false
+  private firstLoad = true
+  private destroyed = false
+  private prefetch: { ep: number; p: Promise<VideoInfo | null> } | null = null
+  private cues: ThumbCue[] = []
+  private unsubHistory: (() => void) | null = null
+  private props: PlayerProps
+  private eps: PlayerEpisode[] = []
+  /** Per-series skip times (a compilation episode overrides them only while it plays). */
+  private baseSkip: SkipTimes = { introEnd: 0, outroSkip: 0 }
+
+  constructor(private a7: A7Api, private engine: PlayerEngine, props: PlayerProps) {
+    this.props = props
+    this.engine.onError = (msg) => {
+      this.saveProgress()
+      this.fail(msg)
+    }
+  }
+
+  // ------------------------------------------------------------ store
+
+  subscribe = (cb: () => void): (() => void) => {
+    this.listeners.add(cb)
+    return () => this.listeners.delete(cb)
+  }
+  getSnapshot = (): UiState => this.state
+
+  private set(patch: Partial<UiState>): void {
+    this.state = { ...this.state, ...patch }
+    this.listeners.forEach((l) => l())
+  }
+
+  setProps(p: PlayerProps): void {
+    const prev = this.props
+    this.props = p
+    this.eps = [...p.episodes].sort((a, b) => a.ep - b.ep)
+    if (!this.firstLoad && p.ep !== prev.ep && p.ep !== this.state.ep) this.switchTo(p.ep)
+    if (p.skip.introEnd !== prev.skip.introEnd || p.skip.outroSkip !== prev.skip.outroSkip) {
+      this.baseSkip = { ...p.skip }
+      this.set({ introEnd: p.skip.introEnd, outroSkip: p.skip.outroSkip })
+    }
+  }
+
+  // ------------------------------------------------------------ lifecycle
+
+  async start(): Promise<void> {
+    this.eps = [...this.props.episodes].sort((a, b) => a.ep - b.ep)
+    try {
+      const st = await this.a7.settings.get()
+      this.set({ rate: st.rate, volume: st.volume, muted: st.muted, autoNext: st.autoNext, panelOpen: st.panelOpen })
+    } catch {
+      /* defaults */
+    }
+    if (this.destroyed) return
+    this.engine.setVolume(this.state.volume)
+    this.engine.setMuted(this.state.muted)
+    this.engine.setRate(this.state.rate)
+    this.baseSkip = { ...this.props.skip }
+    this.set({ introEnd: this.props.skip.introEnd, outroSkip: this.props.skip.outroSkip })
+    this.a7.history.get().then((h) => this.onHistory(h)).catch(() => undefined)
+    this.unsubHistory = this.a7.onHistory((h) => this.onHistory(h))
+    this.tickTimer = window.setInterval(() => this.tick(), TICK_MS)
+    void this.load(this.props.ep)
+  }
+
+  destroy(): void {
+    if (this.destroyed) return
+    this.saveProgress()
+    this.destroyed = true
+    window.clearInterval(this.tickTimer)
+    window.clearInterval(this.upNextTimer)
+    window.clearTimeout(this.pillTimer)
+    window.clearTimeout(this.osdTimer)
+    this.unsubHistory?.()
+    this.engine.destroy()
+    this.listeners.clear()
+  }
+
+  private onHistory(h: Record<string, HistRecord>): void {
+    const r = h[this.props.slug]
+    const live = r && !r.deleted ? r : null
+    this.set({ watched: live?.watched ?? [], curRec: live })
+  }
+
+  // ------------------------------------------------------------ loading
+
+  private async load(ep: number): Promise<void> {
+    const token = ++this.loadToken
+    const alive = () => !this.destroyed && token === this.loadToken
+    this.cancelUpNext()
+    this.engine.stop()
+    this.endedHandled = false
+    this.cues = []
+    this.set({
+      phase: 'loading', loadStep: 0, ep, errorText: '', pill: null, pos: 0, dur: 0, buffered: 0, playing: false,
+      buffering: false, startLabel: '', adShowing: false, poster: null, hasPreview: false
+    })
+    try {
+      const episode = this.eps.find((e) => e.ep === ep)
+      if (!episode) throw { kind: 'NotFound', message: `ไม่พบตอนที่ ${ep}` } satisfies A7Error
+      const nums = this.eps.map((e) => e.ep)
+      const prevN = neighbourEp(nums, ep, false)
+      const nextN = neighbourEp(nums, ep, true)
+      const nextEpisode = this.eps.find((e) => e.ep === nextN)
+
+      let rec: HistRecord | undefined
+      try {
+        rec = (await this.a7.history.get())[this.props.slug]
+      } catch {
+        rec = undefined
+      }
+      if (!alive()) return
+      const prev = rec && !rec.deleted ? rec : null
+      const sameEp = !!prev && prev.ep === ep
+      let resume = sameEp && !prev?.done ? prev?.pos ?? 0 : 0
+      if (this.firstLoad) resume = this.props.startPos > 0 ? this.props.startPos : resume
+      this.firstLoad = false
+
+      // a compilation is one long clip: nothing to auto-skip
+      const st: SkipTimes = episode.compilation ? { introEnd: 0, outroSkip: 0 } : { ...this.baseSkip }
+      const yt = !!this.props.youtube
+      void this.a7.history.progress(this.props.slug, {
+        title: this.props.title,
+        seriesUrl: yt ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
+        ep,
+        url: episode.url,
+        pos: Math.floor(resume),
+        dur: sameEp ? prev?.dur ?? 0 : 0,
+        done: false,
+        nextUrl: nextEpisode?.url ?? null
+      })
+
+      const [en, th] = splitTitle(this.props.title)
+      const startSec = resume > st.introEnd ? resume : 0
+      const startLabel = startSec > 0
+        ? `เริ่มเล่นที่ ${formatTime(startSec)}`
+        : st.introEnd > 0 ? `เริ่มเล่นที่ ${formatTime(st.introEnd)} (ข้าม OP)` : 'เริ่มเล่น'
+      this.set({
+        loadStep: 1, epLabel: episode.label, seriesTitle: yt ? this.props.title : en,
+        subtitle: [yt ? episode.label : th, this.props.subtitle ?? ''].filter(Boolean).join(' · '),
+        prevEp: prevN, nextEp: nextN, startLabel, introEnd: st.introEnd, outroSkip: st.outroSkip
+      })
+
+      let src: string
+      let poster: string | undefined
+      let info: VideoInfo | null = null
+      if (yt) {
+        const id = videoIdOf(episode.url)
+        if (!id) throw { kind: 'Parse', message: 'ลิงก์ YouTube ไม่ถูกต้อง' } satisfies A7Error
+        src = id
+      } else {
+        info = (await this.takePrefetch(ep)) ?? (await this.a7.video(episode.playId))
+        if (!alive()) return
+        src = info.src
+        poster = info.poster
+      }
+      this.set({ loadStep: 2, poster: poster ?? episode.thumb ?? null })
+      this.skip.reset(0, st.introEnd, st.outroSkip, resume)
+      this.lastSaveAt = performance.now()
+      this.engine.load({ src, startSec, autoplay: true, rate: this.state.rate, poster })
+      this.engine.setVolume(this.state.volume)
+      this.engine.setMuted(this.state.muted)
+      if (info?.previewVtt) void this.loadPreview(info.previewVtt, token)
+    } catch (e) {
+      if (!alive()) return
+      this.fail(describeError(e))
+    }
+  }
+
+  private async loadPreview(url: string, token: number): Promise<void> {
+    try {
+      const text = await (await fetch(url)).text()
+      if (this.destroyed || token !== this.loadToken) return
+      this.cues = parseThumbVtt(text, url)
+      this.set({ hasPreview: this.cues.length > 0 })
+    } catch {
+      /* no preview thumbnails: the tooltip just shows the time */
+    }
+  }
+
+  /** Thumbnail cue for a time (hover preview). */
+  previewAt(t: number): ThumbCue | null {
+    return cueAt(this.cues, t)
+  }
+
+  private fail(text: string): void {
+    this.set({ phase: 'error', errorText: text, playing: false, buffering: false, upNext: null })
+  }
+
+  retry(): void {
+    void this.load(this.state.ep)
+  }
+
+  /** Resolve ep+1's video link in the background so switching is instant. */
+  private prefetchNext(): void {
+    if (this.props.youtube) return
+    const n = this.state.nextEp
+    if (n == null || this.prefetch?.ep === n) return
+    const episode = this.eps.find((e) => e.ep === n)
+    if (!episode) return
+    const p = this.a7.video(episode.playId).catch(() => null)
+    this.prefetch = { ep: n, p }
+    void p.then((v) => {
+      if (v && !this.destroyed && this.prefetch?.ep === n) this.set({ prefetchedEp: n })
+    })
+  }
+
+  private async takePrefetch(ep: number): Promise<VideoInfo | null> {
+    const pf = this.prefetch
+    if (!pf || pf.ep !== ep) return null
+    this.prefetch = null
+    this.set({ prefetchedEp: null })
+    return pf.p
+  }
+
+  // ------------------------------------------------------------ ticking
+
+  private tick(): void {
+    const snap = this.engine.snapshot()
+    if (this.state.phase === 'loading') {
+      if (this.state.loadStep === 2 && snap.ready) {
+        this.engine.setRate(this.state.rate)
+        this.set({ phase: 'ready' })
+        this.prefetchNext()
+      } else {
+        return
+      }
+    }
+    if (this.state.phase !== 'ready') return
+    this.set({
+      pos: snap.pos, dur: snap.dur, buffered: snap.buffered, playing: snap.playing, buffering: snap.buffering,
+      adShowing: snap.adShowing
+    })
+    if (snap.ended) {
+      if (!this.endedHandled) {
+        this.endedHandled = true
+        this.onEnded()
+      }
+      return
+    }
+    this.endedHandled = false
+
+    const a = this.skip.onTick(snap.pos, snap.dur, snap.playing)
+    if (a.kind === 'SeekTo') {
+      this.engine.seek(a.sec)
+      this.set({ pos: a.sec })
+      if (a.reason === 'SkipIntro') this.showSkipToast(a.sec)
+    } else if (a.kind === 'ShowSkipIntroToast') {
+      this.showSkipToast(this.state.introEnd)
+    } else if (a.kind === 'NextEpisode') {
+      this.onNextReached()
+    }
+    const now = performance.now()
+    if (now - this.lastSaveAt >= SAVE_EVERY_MS) {
+      this.lastSaveAt = now
+      this.saveProgress()
+    }
+  }
+
+  /** Write pos/dur (and done+watched past 90%). No-op until playback has a real position. */
+  saveProgress(): void {
+    if (this.state.phase !== 'ready') return
+    const s = this.engine.snapshot()
+    if (s.pos <= 0 || s.dur <= 0) return
+    const patch: { pos: number; dur: number; ep: number; done?: boolean } = {
+      pos: Math.floor(s.pos), dur: Math.floor(s.dur), ep: this.state.ep
+    }
+    if (s.pos / s.dur > 0.9) {
+      patch.done = true
+      void this.a7.history.markWatched(this.props.slug, this.state.ep)
+    }
+    void this.a7.history.progress(this.props.slug, patch)
+  }
+
+  private onEnded(): void {
+    const ep = this.state.ep
+    void this.a7.history.markWatched(this.props.slug, ep)
+    void this.a7.history.progress(this.props.slug, { done: true, ep })
+    if (this.skip.onEnded().kind === 'NextEpisode') this.onNextReached()
+  }
+
+  // ------------------------------------------------------------ next episode
+
+  private onNextReached(): void {
+    const n = this.state.nextEp
+    if (n == null) {
+      this.showPill('ตอนล่าสุดแล้ว', undefined, 3000)
+      return
+    }
+    if (!this.state.autoNext) return
+    window.clearInterval(this.upNextTimer)
+    const t0 = performance.now()
+    const step = () => {
+      const f = Math.min(1, (performance.now() - t0) / UP_NEXT_MS)
+      this.set({ upNext: { ep: n, progress: f } })
+      if (f >= 1) {
+        window.clearInterval(this.upNextTimer)
+        this.upNextTimer = undefined
+        this.switchTo(n, true)
+      }
+    }
+    step()
+    this.upNextTimer = window.setInterval(step, 50)
+  }
+
+  /** "ดูเครดิต" / Esc: drop the countdown and keep playing to the end. */
+  cancelUpNext(): void {
+    window.clearInterval(this.upNextTimer)
+    this.upNextTimer = undefined
+    if (this.state.upNext) this.set({ upNext: null })
+  }
+
+  /** "เล่นเลย" */
+  playUpNextNow(): void {
+    const n = this.state.upNext?.ep
+    if (n != null) this.switchTo(n, true)
+  }
+
+  switchTo(ep: number, auto = false): void {
+    if (this.state.phase === 'ready') {
+      if (auto) void this.a7.history.markWatched(this.props.slug, this.state.ep)
+      this.saveProgress()
+    }
+    void this.load(ep)
+    this.props.onEpisodeChange?.(ep)
+  }
+
+  next(): void {
+    if (this.state.nextEp != null) this.switchTo(this.state.nextEp)
+  }
+  prev(): void {
+    if (this.state.prevEp != null) this.switchTo(this.state.prevEp)
+  }
+
+  // ------------------------------------------------------------ controls
+
+  togglePlay(): void {
+    const s = this.engine.snapshot()
+    if (s.playing || (s.buffering && !s.ended)) {
+      this.engine.pause()
+      this.set({ playing: false, buffering: false })
+      this.saveProgress()
+    } else {
+      this.engine.play()
+      this.set({ playing: true })
+    }
+  }
+
+  seekTo(sec: number): void {
+    const dur = this.state.dur
+    const t = dur > 0 ? Math.min(dur, Math.max(0, sec)) : Math.max(0, sec)
+    this.engine.seek(t)
+    this.set({ pos: t })
+  }
+
+  seekBy(delta: number): void {
+    this.seekTo(this.engine.snapshot().pos + delta)
+  }
+
+  setRate(r: number): void {
+    const rate = Math.min(3, Math.max(0.25, Math.round(r * 100) / 100))
+    this.engine.setRate(rate)
+    this.set({ rate })
+    void this.a7.settings.set({ rate })
+  }
+
+  setVolume(v: number): void {
+    const volume = Math.min(1, Math.max(0, v))
+    this.engine.setVolume(volume)
+    const muted = volume === 0
+    this.engine.setMuted(muted)
+    this.set({ volume, muted })
+    void this.a7.settings.set({ volume, muted })
+  }
+
+  toggleMute(): void {
+    const muted = !this.state.muted
+    if (!muted && this.state.volume === 0) {
+      this.setVolume(0.5)
+      return
+    }
+    this.engine.setMuted(muted)
+    this.set({ muted })
+    void this.a7.settings.set({ muted })
+  }
+
+  setPanelOpen(open: boolean): void {
+    this.set({ panelOpen: open })
+    void this.a7.settings.set({ panelOpen: open })
+  }
+
+  markOpEnd(): void {
+    const pos = Math.floor(this.engine.snapshot().pos)
+    if (pos <= 0) return
+    void this.a7.history.setSkip(this.props.slug, pos, null)
+    this.baseSkip = { ...this.baseSkip, introEnd: pos }
+    this.set({ introEnd: pos })
+    this.showPill(`จำแล้ว: เรื่องนี้ข้าม OP ไป ${formatTime(pos)}`, undefined, 3000)
+  }
+
+  markEdStart(): void {
+    const s = this.engine.snapshot()
+    if (s.dur <= 0 || s.pos >= s.dur) return
+    const outro = Math.floor(s.dur - s.pos)
+    void this.a7.history.setSkip(this.props.slug, null, outro)
+    this.baseSkip = { ...this.baseSkip, outroSkip: outro }
+    this.set({ outroSkip: outro })
+    this.showPill(`จำแล้ว: เรื่องนี้ข้าม ED ก่อนจบ ${formatTime(outro)}`, undefined, 3000)
+  }
+
+  onPillAction(p: Pill): void {
+    if (p.action === 'undoSkip') this.seekTo(0)
+    this.dismissPill(p.id)
+  }
+
+  /** Short on-screen feedback for keyboard actions. */
+  flash(text: string): void {
+    const id = ++this.seq
+    this.set({ osd: { id, text } })
+    window.clearTimeout(this.osdTimer)
+    this.osdTimer = window.setTimeout(() => {
+      if (this.state.osd?.id === id) this.set({ osd: null })
+    }, 900)
+  }
+
+  private showSkipToast(toSec: number): void {
+    this.showPill(`ข้าม OP ไปที่ ${formatTime(toSec)} แล้ว`, 'undoSkip', 4000)
+  }
+
+  private showPill(text: string, action: Pill['action'], ms: number): void {
+    const id = ++this.seq
+    this.set({ pill: { id, text, action } })
+    window.clearTimeout(this.pillTimer)
+    this.pillTimer = window.setTimeout(() => this.dismissPill(id), ms)
+  }
+
+  private dismissPill(id: number): void {
+    if (this.state.pill?.id === id) this.set({ pill: null })
+  }
+
+  /** Test / debug hook. */
+  get engineRef(): PlayerEngine {
+    return this.engine
+  }
+}
+
+/** Map an A7Error (or anything) to a user-facing Thai reason (same texts as the Android app). */
+export function describeError(e: unknown): string {
+  const kind = (e as A7Error | undefined)?.kind
+  switch (kind) {
+    case 'Network': return 'ไม่มีเน็ต หรือเว็บไม่ตอบ'
+    case 'Blocked': return 'เว็บโดน Cloudflare บล็อก หรือลิงก์โดนปฏิเสธ'
+    case 'NotFound': return (e as A7Error).message || 'หาลิงก์วิดีโอไม่เจอ (เว็บอาจเปลี่ยน หรือโดน Cloudflare บล็อก)'
+    case 'Parse': return 'อ่านหน้าเว็บไม่ได้ (เว็บอาจเปลี่ยนโครงหน้า)'
+    default: return (e as Error | undefined)?.message || 'เกิดข้อผิดพลาดที่ไม่คาดคิด'
+  }
+}
