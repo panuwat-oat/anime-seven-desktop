@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CloudOff, Download, Info, TriangleAlert, X } from 'lucide-react'
 import type { SyncState, UpdateState } from '../shared-types'
 import type { FlashOpts } from '../hooks/nav'
@@ -7,6 +7,23 @@ import type { FlashOpts } from '../hooks/nav'
 export interface FlashState extends FlashOpts {
   id: number
   msg: string
+}
+
+/** Keeps the last children mounted for 150 ms after `show` turns false so the exit animation can play. */
+function Presence({ show, children }: { show: boolean; children: ReactNode }) {
+  const [mounted, setMounted] = useState(show)
+  const last = useRef<ReactNode>(children)
+  if (show) last.current = children
+  useEffect(() => {
+    if (show) {
+      setMounted(true)
+      return
+    }
+    const t = window.setTimeout(() => setMounted(false), 160)
+    return () => window.clearTimeout(t)
+  }, [show])
+  if (!show && !mounted) return null
+  return <div className={'tw' + (show ? '' : ' leaving')}>{show ? children : last.current}</div>
 }
 
 export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
@@ -32,7 +49,7 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
 
   return (
     <div className="toasts" aria-live="polite">
-      {flash && (
+      <Presence show={!!flash}>{flash && (
         <div className="toast" role="status" key={flash.id}>
           <div className={`ic${flash.tone === 'info' ? '' : ' err'}`}>{flash.tone === 'info' ? <Info size={20} /> : <TriangleAlert size={20} />}</div>
           <div className="tb-body">
@@ -46,8 +63,8 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
           </div>
           <button className="ib sm" aria-label="ปิด" onClick={onDismissFlash}><X size={16} /></button>
         </div>
-      )}
-      {showSyncErr && (
+      )}</Presence>
+      <Presence show={showSyncErr}>{showSyncErr && (
         <div className="toast" role="status">
           <div className="ic err"><CloudOff size={20} /></div>
           <div className="tb-body">
@@ -59,8 +76,8 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
           </div>
           <button className="ib sm" aria-label="ปิด" onClick={() => setDismissedSyncErr(syncErrKey)}><X size={16} /></button>
         </div>
-      )}
-      {showUpdate && (
+      )}</Presence>
+      <Presence show={showUpdate}>{showUpdate && (
         <div className="toast" role="status">
           <div className="ic"><Download size={20} /></div>
           <div className="tb-body">
@@ -90,7 +107,7 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
             <button className="ib sm" aria-label="ปิด" onClick={() => setDismissedUpdate(updKey)}><X size={16} /></button>
           )}
         </div>
-      )}
+      )}</Presence>
     </div>
   )
 }

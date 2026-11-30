@@ -28,15 +28,15 @@ html,body,#root{margin:0;height:100%;background:#000}
 .a7p .surface { position: absolute; inset: 0; }
 .a7p .vid.ad .surface { pointer-events: none; }
 
-.a7p .grad-t, .a7p .grad-b, .a7p .ov { position: absolute; left: 0; right: 0; pointer-events: none; transition: opacity .25s; }
+.a7p .grad-t, .a7p .grad-b, .a7p .ov { position: absolute; left: 0; right: 0; pointer-events: none; transition: opacity 200ms var(--ease); }
 .a7p .grad-t { top: 0; height: 110px; background: linear-gradient(180deg, rgba(0,0,0,.75), rgba(0,0,0,0)); }
 .a7p .grad-b { bottom: 0; height: 170px; background: linear-gradient(0deg, rgba(0,0,0,.85), rgba(0,0,0,0)); }
 .a7p .ov { inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.6), rgba(0,0,0,0) 40%, rgba(0,0,0,0) 55%, rgba(0,0,0,.75)); }
 
 /* control layer: fades out when idle */
-.a7p .layer { position: absolute; inset: 0; pointer-events: none; transition: opacity .25s; }
+.a7p .layer { position: absolute; inset: 0; pointer-events: none; transition: opacity 200ms var(--ease); }
 .a7p .layer > * { pointer-events: auto; }
-.a7p .vid.idle .layer, .a7p .vid.idle .grad-t, .a7p .vid.idle .grad-b, .a7p .vid.idle .ov { opacity: 0; }
+.a7p .vid.idle .layer, .a7p .vid.idle .grad-t, .a7p .vid.idle .grad-b, .a7p .vid.idle .ov { opacity: 0; transition-duration: 150ms; transition-timing-function: var(--ease-exit); }
 .a7p .vid.idle .layer > * { pointer-events: none; }
 
 .a7p .ptop { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 14px; padding: 16px 20px; pointer-events: none; }
@@ -54,7 +54,7 @@ html,body,#root{margin:0;height:100%;background:#000}
 
 /* timeline */
 .a7p .tl { position: relative; height: 18px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
-.a7p .tl .track, .a7p .tl .buf, .a7p .tl .done { position: absolute; left: 0; height: 4px; border-radius: 2px; transition: height .12s; }
+.a7p .tl .track, .a7p .tl .buf, .a7p .tl .done { position: absolute; left: 0; height: 4px; border-radius: 2px; transition: height var(--t-fast) var(--ease); }
 .a7p .tl .track { right: 0; background: rgba(255,255,255,.22); }
 .a7p .tl .buf { background: rgba(255,255,255,.35); }
 .a7p .tl .done { background: var(--accent); }
@@ -62,9 +62,9 @@ html,body,#root{margin:0;height:100%;background:#000}
 .a7p .tl .seg { position: absolute; height: 3px; top: 14px; border-radius: 2px; pointer-events: none; }
 .a7p .tl .seg.op { background: var(--op); }
 .a7p .tl .seg.ed { background: var(--ed); }
-.a7p .tl .knob { position: absolute; width: 14px; height: 14px; border-radius: 7px; background: var(--accent); margin-left: -7px; box-shadow: 0 0 0 4px rgba(225,29,72,.25); transform: scale(0); transition: transform .12s; }
+.a7p .tl .knob { position: absolute; width: 14px; height: 14px; border-radius: 7px; background: var(--accent); margin-left: -7px; box-shadow: 0 0 0 4px rgba(225,29,72,.25); transform: scale(0); transition: transform var(--t-fast) var(--ease); }
 .a7p .tl:hover .knob, .a7p .tl.dragging .knob, .a7p .tl:focus-visible .knob { transform: scale(1); }
-.a7p .tl .tip { position: absolute; bottom: 22px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+.a7p .tl .tip { position: absolute; bottom: 22px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; animation: a7-tip var(--t-fast) var(--ease) backwards; }
 .a7p .tl .tip span { font: 600 12px Inter, var(--font); background: var(--scrim); padding: 1px 8px; border-radius: 8px; font-variant-numeric: tabular-nums; }
 .a7p .tl .thumb { display: block; width: 160px; height: 90px; border-radius: 8px; border: 2px solid var(--white); overflow: hidden; background: var(--surface-2); position: relative; }
 .a7p .tl .thumb b { display: block; position: absolute; left: 0; top: 0; }
@@ -81,8 +81,6 @@ html,body,#root{margin:0;height:100%;background:#000}
   background: rgba(255,255,255,.1); color: var(--text); font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: background .15s;
 }
 .a7p .chip:hover { background: rgba(255,255,255,.18); }
-.a7p .chip.op { color: var(--op); background: var(--op-soft); }
-.a7p .chip.ed { color: var(--ed-text); background: var(--ed-soft); }
 .a7p .vol { display: flex; align-items: center; gap: 2px; }
 .a7p .vslider { -webkit-appearance: none; appearance: none; width: 80px; height: 4px; border-radius: 2px; margin: 0 6px 0 0; cursor: pointer;
   background: linear-gradient(90deg, var(--white) var(--v, 100%), rgba(255,255,255,.22) var(--v, 100%)); }
@@ -100,8 +98,6 @@ html,body,#root{margin:0;height:100%;background:#000}
 /* control row when the video is narrower than the window (watch page): icon-only OP/ED chips, volume slider on hover */
 @container vid (max-width: 900px) {
   .a7p .ctl { gap: 2px; flex-wrap: wrap; }
-  .a7p .ctl .chip .lbl { display: none; }
-  .a7p .ctl .chip.op, .a7p .ctl .chip.ed { padding: 0 8px; }
   .a7p .ctl .ib { width: 36px; }
   .a7p .ctl .vslider { width: 0; margin: 0; opacity: 0; transition: width .15s, opacity .15s; }
   .a7p .ctl .vol:hover .vslider, .a7p .ctl .vol:focus-within .vslider { width: 80px; margin-right: 6px; opacity: 1; }
@@ -245,9 +241,26 @@ html,body,#root{margin:0;height:100%;background:#000}
 .a7p.compact .osd { top: 40px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .a7p * { transition: none !important; animation-duration: .01ms !important; }
+  /* opacity / colour fades stay, anything that moves goes */
+  .a7p * { transition-property: opacity, background-color, color !important; }
+  .a7p .spin, .a7p .spinner { animation-duration: 2.5s !important; }
 }
 
 /* offline download badge on an episode-panel thumbnail */
 .a7p .eprow .th .dl-bd { position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 8px; background: rgba(0,0,0,.6); display: grid; place-items: center; }
 .a7p .eprow .th .dl-ring { position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--text) calc(var(--p) * 1%), rgba(255,255,255,.2) 0); -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px); mask: radial-gradient(circle, transparent 4.5px, #000 5px); }
+
+/* ===== motion (mockup v10) ===== */
+.a7p .ib, .a7p .chip, .a7p .btn, .a7p .wchip, .a7p .wopen, .a7p .eprow, .a7p .autonext { transition: transform var(--t-press) var(--ease), background-color var(--t-fast), color var(--t-fast); }
+.a7p .ib:active:not(:disabled), .a7p .chip:active, .a7p .btn:active, .a7p .wchip:active:not(:disabled), .a7p .wopen:active, .a7p .eprow:active { transform: scale(.97); }
+/* 7 play/pause crossfade + quarter turn */
+.a7p .ppic { position: relative; display: grid; place-items: center; }
+.a7p .ppic svg { grid-area: 1 / 1; transition: transform var(--t-fast) var(--ease), opacity var(--t-fast); }
+.a7p .ppic .pa { transform: scale(.5) rotate(-90deg); opacity: 0; }
+.a7p .ppic.paused .pa { transform: none; opacity: 1; }
+.a7p .ppic.paused .pu { transform: scale(.5) rotate(90deg); opacity: 0; }
+/* 10, 15 pills and cards */
+.a7p .ptoast { animation: a7-slide-up var(--t-med) var(--ease) backwards; }
+.a7p .ptoast.oppill, .a7p .nextcard { animation: a7-slide-r var(--t-med) var(--ease) backwards; }
+.a7p .panel { animation: a7-slide-p var(--t-med) var(--ease) 120ms backwards; }
+.a7p .menu { transform-origin: 100% 100%; }

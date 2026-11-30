@@ -3,6 +3,7 @@ import App from './App'
 import { PlayerView } from './PlayerView'
 import { AppDataProvider } from './hooks/appData'
 import type { PlayRequest } from './hooks/nav'
+import { openWatchTransition } from './lib/motion'
 
 /**
  * App shell: the screens stay mounted (hidden) while the full-window player is open, so Back returns to the
@@ -14,9 +15,13 @@ export function Root() {
   const seq = useRef(0)
   // every new request remounts the player (a fresh engine + controller), never a half-updated one
   const setPlay = useCallback((r: PlayRequest | null) => {
-    seq.current += 1
-    setPlayKey(seq.current)
-    setPlayReq(r)
+    const apply = () => {
+      seq.current += 1
+      setPlayKey(seq.current)
+      setPlayReq(r)
+    }
+    if (r) openWatchTransition(apply)
+    else apply()
   }, [])
   const [mini, setMini] = useState(false)
 

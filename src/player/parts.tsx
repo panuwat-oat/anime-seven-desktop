@@ -211,7 +211,7 @@ export function EpisodeColumn({ ui, episodes, slug, seriesPoster, onPick, onClos
 
 // ------------------------------------------------------------------ next-episode countdown
 
-export function NextCard({ ui, episodes, ctl }: { ui: UiState; episodes: PlayerEpisode[]; ctl: PlayerController }) {
+export function NextCard({ ui, episodes, ctl, onAct }: { ui: UiState; episodes: PlayerEpisode[]; ctl: PlayerController; onAct?: () => void }) {
   const up = ui.upNext
   if (!up) return null
   const e = episodes.find((x) => x.ep === up.ep)
@@ -226,7 +226,7 @@ export function NextCard({ ui, episodes, ctl }: { ui: UiState; episodes: PlayerE
           <span>ข้าม ED + ตัวอย่างตอนหน้า</span>
           <div className="a">
             <button className="btn sm ghost" onClick={() => ctl.cancelUpNext()}>ดูต่อ</button>
-            <button className="btn sm" autoFocus onClick={() => ctl.playUpNextNow()}>ตอนถัดไป</button>
+            <button className="btn sm" autoFocus onClick={() => { onAct?.(); ctl.playUpNextNow() }}>ตอนถัดไป</button>
           </div>
         </div>
       </div>
@@ -242,7 +242,10 @@ export function NextCard({ ui, episodes, ctl }: { ui: UiState; episodes: PlayerE
         <b>{e?.label || `ตอนที่ ${up.ep}`}</b>
         <span>ข้าม ED + ตัวอย่างตอนหน้า{ui.introEnd > 0 ? ` · เล่นที่ ${formatTime(ui.introEnd)}` : ''}</span>
         <div className="a">
-          <button className="btn sm" autoFocus onClick={() => ctl.playUpNextNow()}>เล่นเลย</button>
+          <button className="btn sm fillbtn soft" autoFocus onClick={() => { onAct?.(); ctl.playUpNextNow() }}>
+            <i className="fill" style={{ ['--d' as string]: `${UP_NEXT_MS / 1000}s` }} />
+            <span className="lbl2">เล่นเลย</span>
+          </button>
           <button className="btn sm ghost" onClick={() => ctl.cancelUpNext()}>ดูเครดิต</button>
         </div>
       </div>
@@ -304,7 +307,7 @@ export function ErrorView({ ui, onRetry, onBack }: { ui: UiState; onRetry: () =>
 const KEYS: Array<[string, string[]]> = [
   ['เล่น / หยุด', ['Space']],
   ['ถอย / เดินหน้า 10 วิ', ['←', '→']],
-  ['ข้าม 85 วิ (OP ที่ไม่ได้ตั้ง)', ['S']],
+  ['ช้าลง / เร็วขึ้น ทีละขั้น', ['S', 'D']],
   ['ข้าม OP (ตอนปุ่มขึ้น)', ['Enter']],
   ['เสียง เบา / ดัง', ['↓', '↑']],
   ['ตอนถัดไป', ['N']],

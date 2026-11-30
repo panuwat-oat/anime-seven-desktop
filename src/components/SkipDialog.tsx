@@ -60,7 +60,7 @@ export function SkipDialog({ slug, durationSec, initial, onClose }: {
       <div className="hintbox">
         <Info size={20} />
         <span>
-          ตั้งง่ายกว่า: ตอนดูอยู่ กดปุ่ม <b className="op-t">OP จบ</b> / <b className="ed-t">ED เริ่ม</b> บนตัวเล่นตรงจังหวะนั้นพอดี
+          ตั้งง่ายกว่า: ตอนดูอยู่ กดคีย์ <b className="op-t">O</b> (OP จบ) / <b className="ed-t">E</b> (ED เริ่ม) ในตัวเล่นตรงจังหวะนั้นพอดี
         </span>
       </div>
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatRate, formatRemaining, formatTime, neighbourEp, seekSegments, splitTitle } from './format'
+import { stepRate, formatRate, formatRemaining, formatTime, neighbourEp, seekSegments, splitTitle } from './format'
 import { cueAt, parseThumbVtt } from './vtt'
 
 describe('format', () => {
@@ -60,5 +60,20 @@ sprite.jpg#xywh=160,0,160,90
     expect(cueAt(c, 15)?.x).toBe(160)
     expect(cueAt(c, 9999)?.y).toBe(90)
     expect(cueAt([], 3)).toBeNull()
+  })
+})
+
+describe('stepRate', () => {
+  it('steps through the list', () => {
+    expect(stepRate(1.25, -1)).toBe(1)
+    expect(stepRate(1.25, 1)).toBe(1.5)
+  })
+  it('clamps at the ends', () => {
+    expect(stepRate(0.75, -1)).toBe(0.75)
+    expect(stepRate(2, 1)).toBe(2)
+  })
+  it('uses the nearest listed rate for odd values', () => {
+    expect(stepRate(1.1, 1)).toBe(1.25)
+    expect(stepRate(1.1, -1)).toBe(0.75)
   })
 })

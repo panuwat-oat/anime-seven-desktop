@@ -3,18 +3,20 @@ import {
   ArrowLeft, Gauge, Hd, Languages, List, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Pin, PinOff, Play, RotateCcw,
   RotateCw, Scissors, SkipForward, Undo2, Volume1, Volume2, VolumeX, X
 } from 'lucide-react'
-import { PlayerController, INITIAL_UI, type PlayerProps } from './controller'
+import { PlayerController, INITIAL_UI, INTRO_COUNTDOWN_S, type PlayerProps } from './controller'
 import { HlsEngine } from './hlsEngine'
 import { YouTubeEngine } from './youtubeEngine'
 import { EpisodeColumn, ErrorView, LoadingView, NextCard, ShortcutsDialog, Timeline } from './parts'
 import { WatchInfo } from './WatchInfo'
 import { episodeColumnVisible, watchLayout, COMPACT_W } from './layout'
 import { hasQualityChoice, qualityButtonLabel, qualityOptions } from './quality'
-import { PLAYBACK_RATES, formatRate, formatTime } from './format'
+import { theaterTransition } from '../lib/motion'
+import { PLAYBACK_RATES, formatRate, formatTime, stepRate } from './format'
 
 export type { PlayerProps, PlayerEpisode, SkipTimes } from './controller'
 
-const IDLE_MS = 3000
+/** Controls fade out after this long without mouse movement (was 3 s: felt like they stayed too long). */
+export const IDLE_MS = 2000
 
 export function Player(props: PlayerProps) {
   const a7 = window.a7
@@ -40,6 +42,7 @@ export function Player(props: PlayerProps) {
   const [qualityMenu, setQualityMenu] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [fsHint, setFsHint] = useState(false)
+  const [overBar, setOverBar] = useState(false)
   const [width, setWidth] = useState(1280)
   const idleTimer = useRef<number | undefined>(undefined)
   const clickTimer = useRef<number | undefined>(undefined)
@@ -81,7 +84,7 @@ export function Player(props: PlayerProps) {
   const layout = watchLayout({ hasChrome: !!props.appBar, compact, fs, theater: ui.theater })
   const pageMode = layout !== 'classic'
 
-  // ---- controls auto-hide (3 s without mouse movement)
+  // ---- controls auto-hide (IDLE_MS without mouse movement; resting the mouse on the bars keeps them)
   const poke = useCallback(() => {
     setActive(true)
     window.clearTimeout(idleTimer.current)
@@ -91,6 +94,19 @@ export function Player(props: PlayerProps) {
     poke()
     return () => window.clearTimeout(idleTimer.current)
   }, [poke])
+  /** Hide at once (after resume / skip OP / picking or going to another episode). */
+  const hideNow = useCallback(() => {
+    window.clearTimeout(idleTimer.current)
+    setOverBar(false)
+    setActive(false)
+  }, [])
+  const barHover = {
+    onMouseEnter: () => setOverBar(true),
+    onMouseLeave: () => {
+      setOverBar(false)
+      poke()
+    }
+  }
 
   const exit = useCallback(() => {
     ctl?.saveProgress()
@@ -151,8 +167,10 @@ export function Player(props: PlayerProps) {
       const s = ctl.getSnapshot()
       const k = e.key
       let handled = true
+      let hide = false
       switch (k) {
         case ' ':
+          if (!s.playing) hide = true
           ctl.togglePlay()
           break
         case 'ArrowLeft':
@@ -173,14 +191,17 @@ export function Player(props: PlayerProps) {
           ctl.flash(`เสียง ${Math.round(ctl.getSnapshot().volume * 100)}%`)
           break
         }
-        case 's': case 'S':
-          ctl.seekBy(85)
-          ctl.flash('+85 วิ')
+        case 's': case 'S': case 'd': case 'D': {
+          const r = stepRate(s.rate, k === 's' || k === 'S' ? -1 : 1)
+          ctl.setRate(r)
+          ctl.flash(formatRate(r))
           break
+        }
         case 'Enter':
+          if (s.pill?.action?.kind === 'skipIntro') hide = true
           if (!ctl.triggerPillAction()) handled = false
           break
-        case 'n': case 'N': ctl.next(); break
+        case 'n': case 'N': hide = true; ctl.next(); break
         case 'p': case 'P': ctl.prev(); break
         case 'b': case 'B':
           ctl.seekTo(0)
@@ -205,7 +226,7 @@ export function Player(props: PlayerProps) {
             handled = false
             break
           }
-          ctl.setTheater(!s.theater)
+          theaterTransition(() => ctl.setTheater(!s.theater))
           ctl.flash(s.theater ? 'โหมดปกติ' : 'โหมดโรงหนัง')
           break
         case '?': setShortcuts((v) => !v); break
@@ -223,12 +244,13 @@ export function Player(props: PlayerProps) {
       }
       if (handled) {
         e.preventDefault()
-        poke()
+        if (hide) hideNow()
+        else poke()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [ctl, fs, shortcuts, rateMenu, audioMenu, qualityMenu, pageMode, toggleFs, toggleMini, poke])
+  }, [ctl, fs, shortcuts, rateMenu, audioMenu, qualityMenu, pageMode, toggleFs, toggleMini, poke, hideNow])
 
   // ---- global media keys (work while the app is in the background)
   useEffect(() => {
@@ -257,7 +279,11 @@ export function Player(props: PlayerProps) {
   const onSurfaceClick = () => {
     if (!ctl || ui.phase !== 'ready') return
     window.clearTimeout(clickTimer.current)
-    clickTimer.current = window.setTimeout(() => ctl.togglePlay(), 220)
+    clickTimer.current = window.setTimeout(() => {
+      const resuming = !ctl.getSnapshot().playing
+      ctl.togglePlay()
+      if (resuming) hideNow()
+    }, 220)
   }
   const onSurfaceDouble = () => {
     window.clearTimeout(clickTimer.current)
@@ -270,7 +296,7 @@ export function Player(props: PlayerProps) {
     if (b && e.detail > 0) window.setTimeout(() => b.blur(), 0)
   }
 
-  const hideControls = !active && ui.playing && !rateMenu && !audioMenu && !qualityMenu && !dragging && !shortcuts && !ui.upNext
+  const hideControls = !active && ui.playing && !rateMenu && !audioMenu && !qualityMenu && !dragging && !shortcuts && !ui.upNext && !overBar
   const ready = ui.phase === 'ready'
   const ad = ui.adShowing
   const title = ui.seriesTitle || props.title
@@ -329,22 +355,22 @@ export function Player(props: PlayerProps) {
               <div className="grad-t" />
               <div className="grad-b" />
               <div className="layer">
-                <div className="ptop">
+                <div className="ptop" {...barHover}>
                   <button className="ib" onClick={exit} aria-label="กลับ"><ArrowLeft size={20} /></button>
                   <div className="t">
                     <b>{title} · {epName}</b>
                     {ui.subtitle && <span>{ui.subtitle}</span>}
                   </div>
                 </div>
-                <div className="pbar">
+                <div className="pbar" {...barHover}>
                   {timeline(false)}
                   <div className="ctl">
                     <button className="ib" onClick={() => ctl?.togglePlay()} aria-label={ui.playing ? 'หยุด' : 'เล่น'}>
-                      {ui.playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
+                      <PlayPauseIcon playing={ui.playing} size={24} />
                     </button>
                     <button className="ib" onClick={() => ctl?.seekBy(-10)} aria-label="ย้อน 10 วิ"><RotateCcw size={20} /></button>
                     <button className="ib" onClick={() => ctl?.seekBy(10)} aria-label="ข้าม 10 วิ"><RotateCw size={20} /></button>
-                    <button className="ib" onClick={() => ctl?.next()} disabled={ui.nextEp == null} aria-label="ตอนถัดไป">
+                    <button className="ib" onClick={() => { hideNow(); ctl?.next() }} disabled={ui.nextEp == null} aria-label="ตอนถัดไป">
                       <SkipForward size={20} fill="currentColor" />
                     </button>
                     <div
@@ -382,13 +408,6 @@ export function Player(props: PlayerProps) {
                     </div>
                     <span className="tm">{formatTime(ui.pos)} / {formatTime(ui.dur)}</span>
                     <span className="sp" />
-                    <button className="chip" onClick={() => ctl?.seekBy(85)}>+85 วิ</button>
-                    <button className="chip op" onClick={() => ctl?.markOpEnd()} title="ตั้งจุด OP จบ (O)" aria-label="ตั้งจุด OP จบ">
-                      <Scissors size={14} /><span className="lbl">OP จบ</span>
-                    </button>
-                    <button className="chip ed" onClick={() => ctl?.markEdStart()} title="ตั้งจุด ED เริ่ม (E)" aria-label="ตั้งจุด ED เริ่ม">
-                      <Scissors size={14} /><span className="lbl">ED เริ่ม</span>
-                    </button>
                     {hasQualityChoice(ui.qualityLevels) && (
                       <div className="rate-wrap" data-menu="quality">
                         <button
@@ -519,7 +538,7 @@ export function Player(props: PlayerProps) {
           {ready && !ad && compact && (
             <>
               <div className="ov" />
-              <div className="layer mini-layer">
+              <div className="layer mini-layer" {...barHover}>
                 <div className="top">
                   <b>{title} · {epName}</b>
                   <button
@@ -536,9 +555,9 @@ export function Player(props: PlayerProps) {
                 <div className="mid">
                   <button className="ib" onClick={() => ctl?.seekBy(-10)} aria-label="ย้อน 10 วิ"><Undo2 size={20} /></button>
                   <button className="pp" onClick={() => ctl?.togglePlay()} aria-label={ui.playing ? 'หยุด' : 'เล่น'}>
-                    {ui.playing ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" />}
+                    <PlayPauseIcon playing={ui.playing} size={26} />
                   </button>
-                  <button className="ib" onClick={() => ctl?.next()} disabled={ui.nextEp == null} aria-label="ตอนถัดไป">
+                  <button className="ib" onClick={() => { hideNow(); ctl?.next() }} disabled={ui.nextEp == null} aria-label="ตอนถัดไป">
                     <SkipForward size={20} fill="currentColor" />
                   </button>
                 </div>
@@ -551,12 +570,21 @@ export function Player(props: PlayerProps) {
           )}
 
           {ready && ui.pill && (
-            <div className="ptoast" role="status">
+            <div className={'ptoast' + (ui.pill.action ? ' oppill' : '')} role="status" key={ui.pill.id}>
               <Scissors size={16} style={{ color: 'var(--op)' }} />
               <span>{ui.pill.text}</span>
               {ui.pill.action && (
-                <button className="btn sec" onClick={() => ctl?.onPillAction(ui.pill!)}>
-                  {ui.pill.action.label}
+                <button
+                  className={'btn sec' + (ui.pill.action.kind === 'keepIntro' ? ' fillbtn' : '')}
+                  onClick={() => {
+                    if (ui.pill?.action?.kind === 'skipIntro') hideNow()
+                    ctl?.onPillAction(ui.pill!)
+                  }}
+                >
+                  {ui.pill.action.kind === 'keepIntro' && (
+                    <i className="fill" style={{ ['--d' as string]: `${INTRO_COUNTDOWN_S}s` }} />
+                  )}
+                  <span className="lbl2">{ui.pill.action.label}</span>
                 </button>
               )}
             </div>
@@ -566,7 +594,7 @@ export function Player(props: PlayerProps) {
           {ready && fsHint && (
             <div className="hint">กด <span className="kbd">Esc</span> เพื่อออกจากเต็มจอ</div>
           )}
-          {ready && ctl && <NextCard ui={ui} episodes={props.episodes} ctl={ctl} />}
+          {ready && ctl && <NextCard ui={ui} episodes={props.episodes} ctl={ctl} onAct={hideNow} />}
           {ready && ui.buffering && !ui.playing && !ad && <div className="spinner" aria-label="กำลังโหลด" />}
         </div>
         </div>
@@ -588,7 +616,10 @@ export function Player(props: PlayerProps) {
             episodes={props.episodes}
             slug={props.slug}
             seriesPoster={props.seriesPoster}
-            onPick={(ep) => ctl.switchTo(ep)}
+            onPick={(ep) => {
+              hideNow()
+              ctl.switchTo(ep)
+            }}
             onClose={() => ctl.setPanelOpen(false)}
             onAutoNext={(on) => ctl.setAutoNext(on)}
           />
@@ -596,6 +627,16 @@ export function Player(props: PlayerProps) {
       </div>
       {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
     </div>
+  )
+}
+
+/** Pause and play glyphs stacked: crossfade + quarter-turn (150 ms, see player.css). */
+function PlayPauseIcon({ playing, size }: { playing: boolean; size: number }) {
+  return (
+    <span className={'ppic' + (playing ? '' : ' paused')} style={{ width: size, height: size }}>
+      <Pause className="pu" size={size} fill="currentColor" />
+      <Play className="pa" size={size} fill="currentColor" />
+    </span>
   )
 }
 

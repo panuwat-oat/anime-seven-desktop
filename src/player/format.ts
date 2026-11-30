@@ -19,6 +19,15 @@ export function formatRate(rate: number): string {
 
 export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
+/** One step slower (-1) / faster (+1) through PLAYBACK_RATES from the nearest listed rate; clamps at the ends. */
+export function stepRate(current: number, dir: -1 | 1): number {
+  let idx = 0
+  for (let i = 1; i < PLAYBACK_RATES.length; i++) {
+    if (Math.abs(PLAYBACK_RATES[i] - current) < Math.abs(PLAYBACK_RATES[idx] - current)) idx = i
+  }
+  return PLAYBACK_RATES[Math.min(PLAYBACK_RATES.length - 1, Math.max(0, idx + dir))]
+}
+
 export interface Segment { start: number; end: number }
 export interface SeekSegments { op: Segment | null; ed: Segment | null }
 

@@ -471,7 +471,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: FlashFn
         )}
 
         {seasonOf?.compilation && (
-          <p className="note">ภาคนี้ {d.channel} ลงเป็นคลิปเดียวยาว — แอปจำนาทีที่ดูไว้ให้ แต่ไม่มีตารางตอน / ไม่ข้าม OP เอง ใช้ปุ่ม +85 วิ แทน</p>
+          <p className="note">ภาคนี้ {d.channel} ลงเป็นคลิปเดียวยาว — แอปจำนาทีที่ดูไว้ให้ แต่ไม่มีตารางตอน / ไม่ข้าม OP เอง</p>
         )}
 
         {offOnly && shown.length === 0 && (

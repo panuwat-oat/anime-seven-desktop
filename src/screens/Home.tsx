@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { ArrowDownToLine, CircleCheck, Cloud, Play, Scissors, Search, Trash2, Tv } from 'lucide-react'
+import { ArrowDownToLine, CircleCheck, Cloud, EllipsisVertical, Play, Scissors, Search, Trash2, Tv } from 'lucide-react'
 import type { SeriesCard, SeriesDetail } from '../shared-types'
 import type { DlMap } from '../lib/downloads'
 import { useAppData } from '../hooks/appData'
@@ -13,6 +13,7 @@ import { resumeTarget } from '../lib/resume'
 import { fetchSeries, peekSeries, useWarmSeries } from '../lib/seriesCache'
 import { subscribeThumbs, thumbsVersion } from '../lib/thumbs'
 import { ErrorBox, Pic } from '../components/Common'
+import { staggerIndex, setTransitionSource } from '../lib/motion'
 import { Menu, type MenuItem } from '../components/Menu'
 import { SkipDialog } from '../components/SkipDialog'
 
@@ -31,7 +32,9 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
   useSyncExternalStore(subscribeThumbs, thumbsVersion)
 
   const [filter, setFilterState] = useState<HomeFilter>(lastFilter)
+  const [stagger, setStagger] = useState(false)
   const setFilter = (f: HomeFilter) => {
+    if (f !== filter) setStagger(true)
     lastFilter = f
     setFilterState(f)
   }
@@ -200,10 +203,11 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
           {shownEmpty && !catalogErr && filter !== 'continue' && !(filter === 'all' && noHistory) && <EmptyNote filter={filter} />}
 
           {items.length > 0 && (
-            <div className="vgrid" role="list">
-              {items.map((i) => (
+            <div className={'vgrid' + (stagger ? ' stg' : '')} role="list" key={filter}>
+              {items.map((i, n) => (
                 <VideoCard
                   key={i.key}
+                  slot={staggerIndex(n)}
                   item={i}
                   catalog={catalog}
                   dl={dl}
@@ -270,8 +274,9 @@ function SkeletonGrid({ count = 8 }: { count?: number }) {
   )
 }
 
-function VideoCard({ item, catalog, dl, onPlay, onOpen, onMenu }: {
+function VideoCard({ item, slot, catalog, dl, onPlay, onOpen, onMenu }: {
   item: FeedItem
+  slot: number
   catalog: SeriesCard[]
   dl: DlMap
   onPlay: () => void
@@ -283,13 +288,19 @@ function VideoCard({ item, catalog, dl, onPlay, onOpen, onMenu }: {
   const resumable = !!item.entry && item.seriesId !== null
   const series = item.title || d?.title || item.slug
   return (
-    <div className="vc" role="listitem" onContextMenu={onMenu}>
+    <div className={'vc' + (onMenu ? ' hasmenu' : '')} role="listitem" onContextMenu={onMenu} style={{ ['--i' as string]: slot }}>
       <button
         className="th"
-        onClick={resumable ? onPlay : onOpen}
+        onClick={(e) => {
+          if (resumable) {
+            setTransitionSource(e.currentTarget)
+            onPlay()
+          } else onOpen()
+        }}
         aria-label={resumable ? `เล่นต่อ ${v.title}` : `เปิด ${v.title}`}
       >
         <Pic src={v.thumb} fallback={v.poster} />
+        <span className="play-ic" aria-hidden="true"><span><Play size={20} fill="currentColor" /></span></span>
         {v.downloaded && <span className="tag"><CircleCheck size={11} />โหลดไว้แล้ว</span>}
         {v.durText && <span className="dur">{v.durText}</span>}
         {v.progress > 0 && <span className="pr"><i style={{ width: `${v.progress * 100}%` }} /></span>}
@@ -303,6 +314,11 @@ function VideoCard({ item, catalog, dl, onPlay, onOpen, onMenu }: {
           <span>{v.sub}</span>
         </div>
       </div>
+      {onMenu && (
+        <button className="k" onClick={onMenu} aria-label="เมนูเพิ่มเติม" aria-haspopup="menu">
+          <EllipsisVertical size={18} />
+        </button>
+      )}
     </div>
   )
 }

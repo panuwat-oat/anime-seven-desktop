@@ -1,9 +1,7 @@
-import { useState } from 'react'
-import { Download, Scissors } from 'lucide-react'
+import { Download } from 'lucide-react'
 import type { PlayerEpisode, PlayerProps, UiState } from './controller'
 import { useDl } from '../hooks/downloads'
 import { canDownload, dlKey, isDone } from '../lib/downloads'
-import { SkipDialog } from '../components/SkipDialog'
 import { Pic } from '../components/Common'
 
 /** `anime-seven · ซับไทย · 1080p` under the title of the watch page. */
@@ -24,7 +22,6 @@ export function WatchInfo({ ui, props, episode, seriesPoster, flash, onOpenSerie
   onOpenSeries?: () => void
 }) {
   const dl = useDl()
-  const [skipOpen, setSkipOpen] = useState(false)
   const title = ui.seriesTitle || props.title
   const epName = ui.epLabel || `ตอนที่ ${ui.ep}`
   const key = dlKey(props.slug, ui.ep)
@@ -55,7 +52,6 @@ export function WatchInfo({ ui, props, episode, seriesPoster, flash, onOpenSerie
           {title}
           <span>{props.episodes.length} ตอน · ดูแล้ว {ui.watched.length}</span>
         </div>
-        <button className="wchip" onClick={() => setSkipOpen(true)}><Scissors size={15} />ข้าม OP/ED</button>
         {canDownload(props.slug) && !props.youtube && (
           <button className="wchip" disabled={saved || !canQueue} onClick={() => void save()}>
             <Download size={15} />{saved ? 'โหลดไว้แล้ว' : 'โหลดเก็บ'}
@@ -63,14 +59,6 @@ export function WatchInfo({ ui, props, episode, seriesPoster, flash, onOpenSerie
         )}
         {onOpenSeries && <button className="wopen" onClick={onOpenSeries}>หน้าเรื่อง</button>}
       </div>
-      {skipOpen && (
-        <SkipDialog
-          slug={props.slug}
-          durationSec={ui.dur}
-          initial={{ introEnd: ui.introEnd, outroSkip: ui.outroSkip }}
-          onClose={() => setSkipOpen(false)}
-        />
-      )}
     </>
   )
 }

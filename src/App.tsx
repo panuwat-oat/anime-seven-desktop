@@ -185,11 +185,13 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
       <div className="body">
         <Sidebar view={view} sync={sync} update={update} dlPercent={runningPercent(dl)} onGo={goRoot} />
         <main className="main" ref={mainRef} id="main" tabIndex={-1}>
-          {view.kind === 'home' && <HomeScreen flash={flash} />}
-          {view.kind === 'series' && <SeriesScreen key={view.id} id={view.id} flash={flash} />}
-          {view.kind === 'search' && <SearchScreen />}
-          {view.kind === 'settings' && <SettingsScreen />}
-          {view.kind === 'downloads' && <DownloadsScreen flash={flash} />}
+          <div className="screen" key={view.kind === 'series' ? `series-${view.id}` : view.kind}>
+            {view.kind === 'home' && <HomeScreen flash={flash} />}
+            {view.kind === 'series' && <SeriesScreen id={view.id} flash={flash} />}
+            {view.kind === 'search' && <SearchScreen />}
+            {view.kind === 'settings' && <SettingsScreen />}
+            {view.kind === 'downloads' && <DownloadsScreen flash={flash} />}
+          </div>
         </main>
       </div>
       <Toasts

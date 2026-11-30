@@ -109,7 +109,6 @@ h1,h2,h3,h4{font-weight:inherit}
 .vc{min-width:0}
 .vc .th{position:relative;display:block;width:100%;aspect-ratio:16/9;border-radius:10px;background:var(--surface-2);overflow:hidden}
 .vc .th img{width:100%;height:100%;object-fit:cover;object-position:50% 22%}
-.vc .th:hover img{filter:brightness(1.12)}
 .vc .th:focus-visible{outline-offset:3px}
 .vc .th .dur{position:absolute;right:6px;bottom:8px;background:rgba(0,0,0,.8);border-radius:4px;padding:1px 5px;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.5}
 .vc .th .tag{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.72);border-radius:4px;padding:2px 6px;font-size:10px;font-weight:600;display:flex;gap:4px;align-items:center;line-height:1.5}
@@ -350,3 +349,38 @@ b.path{font-weight:600;word-break:break-all}
 .seg button{height:30px;padding:0 12px;border-radius:8px;font-size:13px;color:var(--text-2)}
 .seg button:hover{color:var(--text)}
 .seg button.on{background:var(--text);color:#000;font-weight:600}
+
+/* ===== motion (mockup v10) ===== */
+/* 1 press + 3 chip colour transitions */
+.btn,.chip,.fchip,.ib,.nav-a,.ep,.dres,.tabs button,.seg button,.vc .th,.row7-main,.btn-it,.syncst{transition:transform var(--t-press) var(--ease),background-color var(--t-fast),color var(--t-fast),border-color var(--t-fast)}
+.btn:active:not(:disabled),.chip:active,.fchip:active,.ib:active:not(:disabled),.nav-a:active,.ep:active:not(.dis),.dres:active,.tabs button:active,.seg button:active,.vc .th:active,.row7-main:active,.btn-it:active{transform:scale(.97)}
+/* 2 images fade in once loaded (Pic adds .ld) */
+img.pic{opacity:0;transition:opacity 200ms var(--ease),transform var(--t-med) var(--ease)}
+img.pic.ld{opacity:1}
+/* 5 screen change */
+.screen{animation:a7-slide-x var(--t-med) var(--ease) backwards}
+/* 3 grid refilter: cards rise in, 30 ms apart (slot --i capped at 8) */
+.vgrid.stg .vc{animation:a7-rise var(--t-med) var(--ease) backwards;animation-delay:calc(var(--i,0) * 30ms)}
+/* 12 card hover */
+.vc{position:relative;border-radius:12px;transition:background-color var(--t-fast)}
+.vc:hover{background:rgba(255,255,255,.05)}
+.vc:hover .th img{transform:scale(1.04)}
+.vc .play-ic{position:absolute;inset:0;display:grid;place-items:center;opacity:0;transition:opacity var(--t-fast);pointer-events:none}
+.vc .play-ic span{width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center;color:var(--white)}
+.vc:hover .play-ic,.vc .th:focus-visible .play-ic{opacity:1}
+.vc .k{position:absolute;right:2px;bottom:8px;width:28px;height:28px;border-radius:14px;display:grid;place-items:center;color:var(--text-2);opacity:0;transition:opacity var(--t-fast),background-color var(--t-fast)}
+.vc:hover .k,.vc .k:focus-visible{opacity:1}
+.vc .k:hover{background:rgba(255,255,255,.1);color:var(--text)}
+.vc.hasmenu .t{padding-right:22px}
+/* 11 menus */
+.menu{transform-origin:0 0;animation:a7-pop 120ms var(--ease) backwards}
+/* 15 toasts: slide up in, fade/slide out (Presence keeps the node for 150 ms) */
+.toast{animation:a7-slide-up var(--t-med) var(--ease) backwards}
+.tw.leaving{pointer-events:none}
+.tw.leaving .toast{animation:a7-slide-down var(--t-fast) var(--ease-exit) forwards}
+/* 10 countdown fill (button fills left to right over --d) */
+.fillbtn{position:relative;overflow:hidden}
+.fillbtn .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--text);animation:a7-fill var(--d,5s) linear forwards}
+.fillbtn .lbl2{position:relative;mix-blend-mode:difference;color:#fff}
+.fillbtn.soft .fill{background:rgba(255,255,255,.3)}
+.fillbtn.soft .lbl2{mix-blend-mode:normal;color:inherit}
