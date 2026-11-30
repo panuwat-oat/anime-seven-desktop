@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { CircleCheck, Cloud, Play, Scissors, Search, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, CircleCheck, Cloud, Play, Scissors, Search, Trash2, Tv } from 'lucide-react'
 import type { SeriesCard, SeriesDetail } from '../shared-types'
 import type { DlMap } from '../lib/downloads'
 import { useAppData } from '../hooks/appData'
-import { useNav } from '../hooks/nav'
+import { useNav, type FlashFn } from '../hooks/nav'
 import { useDl, usePendingDeletes } from '../hooks/downloads'
+import { canDownload } from '../lib/downloads'
 import { buildEntries, epOf, type Entry } from '../lib/entries'
-import { HOME_FILTERS, buildFeed, cardView, type FeedItem, type HomeFilter } from '../lib/feed'
+import { HOME_FILTERS, buildFeed, cardView, type CardView, type FeedItem, type HomeFilter } from '../lib/feed'
 import { errorText, skipFor } from '../lib/format'
 import { resumeTarget } from '../lib/resume'
 import { fetchSeries, peekSeries, useWarmSeries } from '../lib/seriesCache'
@@ -22,7 +23,7 @@ let lastFilter: HomeFilter = 'all'
 const WEB_TTL_MS = 5 * 60 * 1000
 let webCache: { at: number; cards: SeriesCard[] } | null = null
 
-export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
+export function HomeScreen({ flash }: { flash: FlashFn }) {
   const { history, historyReady } = useAppData()
   const nav = useNav()
   const dl = useDl()
@@ -43,7 +44,7 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
   const [web, setWeb] = useState<{ cards?: SeriesCard[]; error?: unknown } | null>(
     webCache && Date.now() - webCache.at < WEB_TTL_MS ? { cards: webCache.cards } : null
   )
-  const [menu, setMenu] = useState<{ x: number; y: number; entry: Entry } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; item: FeedItem; entry: Entry; view: CardView } | null>(null)
   const [skipFor_, setSkipFor] = useState<Entry | null>(null)
 
   const loadYt = useCallback(() => {
@@ -110,14 +111,47 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
     if (i.seriesId !== null) nav.push({ kind: 'series', id: i.seriesId })
   }
 
-  const openMenu = (ev: React.MouseEvent, entry: Entry) => {
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const openMenu = (ev: React.MouseEvent, item: FeedItem, entry: Entry) => {
     ev.preventDefault()
-    setMenu({ x: ev.clientX, y: ev.clientY, entry })
+    const d = item.seriesId !== null ? peekSeries(item.seriesId) : undefined
+    setMenu({ x: ev.clientX, y: ev.clientY, item, entry, view: cardView(item, d, dl, catalog, Date.now()) })
   }
-  const menuItems = (entry: Entry): MenuItem[] => [
-    { label: 'ลบจากประวัติ', icon: <Trash2 size={16} />, danger: true, onSelect: () => void window.a7.history.remove(entry.slug) },
-    { label: 'ตั้งเวลาข้าม', icon: <Scissors size={16} />, onSelect: () => setSkipFor(entry) }
-  ]
+
+  /** "โหลดตอนนี้เก็บไว้": the episode the card resumes, kept until deleted (same path as the series page). */
+  const saveNow = async (entry: Entry) => {
+    if (entry.seriesId === null) return
+    try {
+      const d = peekSeries(entry.seriesId) ?? (await fetchSeries(entry.seriesId))
+      const ep = epOf(d, resumeTarget(entry.record, d).ep)
+      if (!ep || !(d.fourhd || d.fairy || ep.playId > 0)) {
+        flash('ตอนนี้ยังไม่มีลิงก์ให้โหลด')
+        return
+      }
+      const r = await window.a7.dl.enqueue([{ slug: d.slug, ep: ep.ep, playId: ep.playId, url: ep.url, seriesId: d.id, seriesTitle: d.title, poster: d.posterUrl }])
+      if (r.refused) {
+        flash('พื้นที่ไม่พอ · ลบตอนที่โหลดไว้หรือเพิ่มเพดานในหน้า "ที่โหลดไว้"', {
+          title: 'โหลดไม่ได้', action: { label: 'ไปหน้าที่โหลดไว้', run: () => nav.goRoot({ kind: 'downloads' }) }
+        })
+      } else {
+        flash('ตอนนี้เข้าคิวโหลดแล้ว', { title: 'เริ่มโหลดแล้ว', tone: 'info', action: { label: 'ดูที่โหลดไว้', run: () => nav.goRoot({ kind: 'downloads' }) } })
+      }
+    } catch (err) {
+      flash(errorText(err), { title: 'โหลดไม่ได้' })
+    }
+  }
+
+  const menuItems = (m: NonNullable<typeof menu>): MenuItem[] => {
+    const { item, entry, view } = m
+    const d = item.seriesId !== null ? peekSeries(item.seriesId) : undefined
+    const canSave = item.seriesId !== null && canDownload(entry.slug) && !d?.youtube && !view.downloaded
+    return [
+      ...(item.seriesId !== null ? [{ label: 'ไปหน้าเรื่อง', icon: <Tv size={16} />, onSelect: () => openSeries(item) }] : []),
+      ...(canSave ? [{ label: 'โหลดตอนนี้เก็บไว้', icon: <ArrowDownToLine size={16} />, onSelect: () => void saveNow(entry) }] : []),
+      { label: 'ตั้งเวลาข้าม OP/ED', icon: <Scissors size={16} />, onSelect: () => setSkipFor(entry) },
+      { label: 'ลบออกจากประวัติ', icon: <Trash2 size={16} />, danger: true, onSelect: () => void window.a7.history.remove(entry.slug) }
+    ]
+  }
 
   const noHistory = historyReady && entries.length === 0
   const loadingList =
@@ -175,7 +209,7 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
                   dl={dl}
                   onPlay={() => i.entry && void play(i.entry)}
                   onOpen={() => openSeries(i)}
-                  onMenu={i.entry ? (ev) => openMenu(ev, i.entry!) : undefined}
+                  onMenu={i.entry ? (ev) => openMenu(ev, i, i.entry!) : undefined}
                 />
               ))}
             </div>
@@ -188,7 +222,15 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
         </>
       )}
 
-      {menu && <Menu x={menu.x} y={menu.y} items={menuItems(menu.entry)} onClose={() => setMenu(null)} />}
+      {menu && (
+        <Menu
+          x={menu.x}
+          y={menu.y}
+          items={menuItems(menu)}
+          header={{ title: menu.view.title, sub: menu.view.durText ? `ดูค้างไว้ ${menu.view.durText}` : undefined }}
+          onClose={closeMenu}
+        />
+      )}
       {skipFor_ && (
         <SkipDialog
           slug={skipFor_.slug}

@@ -13,7 +13,9 @@ import { errorText, fmtTime, skipFor } from '../lib/format'
 import { epName, progressOf, resumeTarget } from '../lib/resume'
 import { useSeries } from '../lib/seriesCache'
 import { ytThumb } from '../lib/entries'
-import { ErrorBox, PosterImg } from '../components/Common'
+import { seriesMeta } from '../lib/rows'
+import { getEpThumb } from '../lib/thumbs'
+import { ErrorBox, Pic } from '../components/Common'
 import { DlBadge } from '../components/DlBadge'
 import { Menu, type MenuItem } from '../components/Menu'
 import { SkipDialog } from '../components/SkipDialog'
@@ -52,7 +54,7 @@ export function SeriesScreen({ id, flash }: { id: number; flash: FlashFn }) {
 function SeriesSkeleton() {
   return (
     <div className="series" aria-busy="true" aria-label="กำลังโหลด">
-      <div className="left"><div className="po sk" /><div className="sk-line" style={{ height: 44, borderRadius: 22 }} /></div>
+      <div className="left"><div className="info"><div className="po sk" /><div className="sk-line" style={{ height: 24, width: '80%' }} /><div className="sk-line" style={{ height: 40, borderRadius: 20 }} /></div></div>
       <div className="right">
         <div className="sk-line" style={{ width: '60%', height: 34 }} />
         <div className="sk-line" style={{ width: '40%', height: 30 }} />
@@ -345,105 +347,107 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: FlashFn
   const drive = driveOf(dir)
   const rangeText = tab.eps.length > 0 ? `ตอน ${numOf(tab.eps[0])}–${numOf(tab.eps[tab.eps.length - 1])}` : ''
 
+  const resumeUrl = d.episodes.find((x) => x.ep === resumeEp)?.url
+  const heroThumb = d.youtube ? ytThumb(resumeUrl, 'mqdefault') : getEpThumb(d.slug, resumeEp)
+  const [moreDesc, setMoreDesc] = useState(false)
+  const tabsLabel = d.youtube ? 'ภาค' : d.fourhd ? 'ซีซั่น' : 'ช่วงตอน'
+
   return (
     <div className="series">
       <div className="left">
-        <div className="po"><PosterImg src={d.posterUrl || (d.youtube ? ytThumb(d.episodes[0]?.url) : undefined)} alt={d.title} /></div>
-        {!selMode && (
-          <button className="btn" onClick={resume} disabled={d.episodes.length === 0}>
-            <Play size={16} fill="currentColor" strokeWidth={0} />
-            {rec
-              ? `ดูต่อ ${resumeName}${t && !t.next && t.startPos > 0 ? ` · ${fmtTime(t.startPos)}` : ''}`
-              : `เริ่มดู ${resumeName}`}
-          </button>
-        )}
-        {!selMode && rec && (
-          <button className="btn ghost sm" onClick={() => void window.a7.history.remove(d.slug)}>
-            <Trash2 size={16} />ลบจากประวัติ
-          </button>
-        )}
+        <div className="info">
+          <div className="hero16"><Pic src={heroThumb} fallback={d.posterUrl || (d.youtube ? ytThumb(d.episodes[0]?.url) : undefined)} /></div>
+          <h1>{d.title}</h1>
+          <div className="me">{seriesMeta(d, watched.size)}</div>
+          {!selMode && (
+            <div className="irow">
+              <button className="btn white" onClick={resume} disabled={d.episodes.length === 0}>
+                <Play size={16} fill="currentColor" strokeWidth={0} />
+                {rec
+                  ? `เล่นต่อ ${resumeName}${t && !t.next && t.startPos > 0 ? ` · ${fmtTime(t.startPos)}` : ''}`
+                  : `เริ่มดู ${resumeName}`}
+              </button>
+              {downloadable && (
+                <button className="btn sec sq" onClick={() => enterSelect()} aria-label="เลือกตอนโหลด" title="เลือกตอนโหลด">
+                  <ArrowDownToLine size={18} />
+                </button>
+              )}
+              <button className="btn sec sq" onClick={() => setSkipOpen(true)} aria-label={`${opLabel} · ${edLabel} · แก้เวลาข้าม`} title={`${opLabel} · ${edLabel}`}>
+                <Scissors size={18} />
+              </button>
+            </div>
+          )}
+          {!selMode && (
+            <div className="skipinfo">
+              <button className="chip op btn-chip" onClick={() => setSkipOpen(true)} aria-label={`${opLabel} · แก้เวลาข้าม`}>
+                <Scissors size={14} />{opLabel}
+              </button>
+              <button className="chip ed btn-chip" onClick={() => setSkipOpen(true)} aria-label={`${edLabel} · แก้เวลาข้าม`}>
+                <SkipForward size={14} />{edLabel}
+              </button>
+              <span className="chip" title="ความเร็วเริ่มต้น"><Gauge size={14} />{settings.rate}×</span>
+            </div>
+          )}
+          {!selMode && d.description && (
+            <div>
+              <p className={`desc${moreDesc ? ' open' : ''}`}>{d.description}</p>
+              {d.description.length > 110 && (
+                <button className="more" aria-expanded={moreDesc} onClick={() => setMoreDesc((v) => !v)}>{moreDesc ? 'ย่อ' : 'เพิ่มเติม'}</button>
+              )}
+            </div>
+          )}
+          {!selMode && rec && (
+            <button className="btn ghost sm" onClick={() => void window.a7.history.remove(d.slug)}>
+              <Trash2 size={16} />ลบจากประวัติ
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="right">
-        <h1>{d.title}</h1>
-        <div className="row">
-          {d.youtube ? (
-            <>
-              <span className="chip">พากย์ไทย</span>
-              <span className="chip">{d.seasons.length} ภาค</span>
-              <span className="chip">{d.channel}</span>
-            </>
-          ) : d.fairy ? (
-            <>
-              <span className="chip">พากย์ไทย</span>
-              <span className="chip">จาก FairyAnime</span>
-            </>
-          ) : d.fourhd ? (
-            <>
-              <span className="chip">พากย์ไทย</span>
-              <span className="chip">{d.seasons.length} ซีซั่น</span>
-              <span className="chip">จาก 4hd.me</span>
-            </>
-          ) : (
-            <>
-              {(d.dub || d.sub) && <span className="chip">{d.dub ? 'พากย์ไทย' : 'ซับไทย'}</span>}
-              <span className="chip">{d.finished ? 'จบแล้ว' : 'ยังไม่จบ'}</span>
-            </>
+        <div className="chiprow">
+          {tabs.length > 1 && (
+            <div className="tabs" role="tablist" aria-label={tabsLabel} onKeyDown={onTabKey}>
+              {tabs.map((tb, i) => (
+                <button
+                  key={tb.label}
+                  role="tab"
+                  data-t={i}
+                  aria-selected={i === tabIdx}
+                  tabIndex={i === tabIdx ? 0 : -1}
+                  className={i === tabIdx ? 'on' : ''}
+                  onClick={() => setTabPick(i)}
+                >
+                  {tb.label}
+                </button>
+              ))}
+            </div>
           )}
-          {d.episodes.length > 0 && <span className="chip">{d.episodes.length} ตอน</span>}
-          {watched.size > 0 && <span className="chip ok"><Check size={16} />ดูแล้ว {watched.size} ตอน</span>}
+          {selMode ? (
+            <div className="row" role="toolbar" aria-label="เลือกตอนโหลด">
+              <button className="chip on7 btn-chip" onClick={exitSelect} title="ออกจากโหมดเลือก (Esc)">
+                <Check size={16} />กำลังเลือกตอน
+              </button>
+              <button className="chip btn-chip" onClick={quick.next}>5 ตอนถัดไป</button>
+              <button className="chip btn-chip" onClick={quick.unwatched}>ที่ยังไม่ดูทั้งหมด</button>
+              <button className="chip btn-chip" onClick={quick.page}>ทั้งหน้า <span className="kbd7">Ctrl A</span></button>
+              <button className="chip btn-chip" onClick={quick.clear}>ล้าง</button>
+            </div>
+          ) : (
+            <div className="row">
+              {downloadable && (
+                <button className="chip btn-chip" onClick={() => enterSelect()}>
+                  <ArrowDownToLine size={16} />เลือกตอนโหลด
+                </button>
+              )}
+              {downloadable && (doneHere.count > 0 || !online) && (
+                <button className={`chip btn-chip${offOnly ? ' on7' : ''}`} aria-pressed={offOnly} onClick={() => setOffPick(!offOnly)}>
+                  <ArrowDownToLine size={16} />เฉพาะที่โหลดไว้
+                </button>
+              )}
+            </div>
+          )}
         </div>
-        {!selMode && d.description && <p className="desc">{d.description}</p>}
-
-        {selMode ? (
-          <div className="row" role="toolbar" aria-label="เลือกตอนโหลด">
-            <button className="chip on7 btn-chip" onClick={exitSelect} title="ออกจากโหมดเลือก (Esc)">
-              <Check size={16} />กำลังเลือกตอน
-            </button>
-            <button className="chip btn-chip" onClick={quick.next}>5 ตอนถัดไป</button>
-            <button className="chip btn-chip" onClick={quick.unwatched}>ที่ยังไม่ดูทั้งหมด</button>
-            <button className="chip btn-chip" onClick={quick.page}>ทั้งหน้า <span className="kbd7">Ctrl A</span></button>
-            <button className="chip btn-chip" onClick={quick.clear}>ล้าง</button>
-          </div>
-        ) : (
-          <div className="row">
-            <button className="chip op btn-chip" onClick={() => setSkipOpen(true)} aria-label={`${opLabel} · แก้เวลาข้าม`}>
-              <Scissors size={16} />{opLabel}
-            </button>
-            <button className="chip ed btn-chip" onClick={() => setSkipOpen(true)} aria-label={`${edLabel} · แก้เวลาข้าม`}>
-              <SkipForward size={16} />{edLabel}
-            </button>
-            <span className="chip" title="ความเร็วเริ่มต้น"><Gauge size={16} />{settings.rate}×</span>
-            {downloadable && (
-              <button className="chip btn-chip" onClick={() => enterSelect()}>
-                <ArrowDownToLine size={16} />เลือกตอนโหลด
-              </button>
-            )}
-            {downloadable && (doneHere.count > 0 || !online) && (
-              <button className={`chip btn-chip${offOnly ? ' on7' : ''}`} aria-pressed={offOnly} onClick={() => setOffPick(!offOnly)}>
-                <ArrowDownToLine size={16} />เฉพาะที่โหลดไว้
-              </button>
-            )}
-          </div>
-        )}
-
-        {tabs.length > 1 && (
-          <div className="tabs" role="tablist" aria-label={d.youtube ? 'ภาค' : d.fourhd ? 'ซีซั่น' : 'ช่วงตอน'} onKeyDown={onTabKey}>
-            {tabs.map((tb, i) => (
-              <button
-                key={tb.label}
-                role="tab"
-                data-t={i}
-                aria-selected={i === tabIdx}
-                tabIndex={i === tabIdx ? 0 : -1}
-                className={i === tabIdx ? 'on' : ''}
-                onClick={() => setTabPick(i)}
-              >
-                {tb.label}
-              </button>
-            ))}
-          </div>
-        )}
 
         {downloadable && (
           <div className="row sub-row">

@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SearchX, ShieldAlert } from 'lucide-react'
 import type { SeriesCard } from '../shared-types'
+import { useAppData } from '../hooks/appData'
 import { useNav } from '../hooks/nav'
+import { buildEntries, type Entry } from '../lib/entries'
 import { errorKind, errorText } from '../lib/format'
-import { ErrorBox, PosterImg, SectionHeader } from '../components/Common'
+import { searchRow, stepRow } from '../lib/rows'
+import { peekSeries } from '../lib/seriesCache'
+import { ErrorBox, Pic, SectionHeader } from '../components/Common'
 
 type Filter = 'all' | 'dub' | 'sub' | 'finished'
 const FILTERS: { id: Filter; label: string }[] = [
@@ -81,9 +85,36 @@ export function SearchScreen() {
   useEffect(loadIdle, [loadIdle])
 
   const open = (c: SeriesCard) => nav.push({ kind: 'series', id: c.id })
+  const { history } = useAppData()
+  const bySeries = useMemo(() => {
+    const m = new Map<number, Entry>()
+    for (const e of buildEntries(history, [])) if (e.seriesId !== null && !m.has(e.seriesId)) m.set(e.seriesId, e)
+    return m
+  }, [history])
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  // ↓ from the search box enters the list, ↑ / ↓ move between rows, ↑ above the first row returns to the box (Enter opens)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      const rows = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('.dres') ?? [])
+      if (rows.length === 0) return
+      const t = e.target as HTMLElement
+      const inBox = !!t.closest?.('form[role="search"]')
+      const cur = rows.indexOf(document.activeElement as HTMLElement)
+      if (!inBox && cur < 0) return
+      if (inBox && e.key === 'ArrowUp') return
+      e.preventDefault()
+      const n = stepRow(cur, e.key, rows.length)
+      if (n < 0) document.querySelector<HTMLInputElement>('form[role="search"] input')?.focus()
+      else rows[n].focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
-    <div className="search">
+    <div className="search" ref={rootRef}>
       {state.kind === 'idle' ? (
         <>
           <div className="pad-x pad-t">
@@ -95,7 +126,7 @@ export function SearchScreen() {
           ) : idle.error ? (
             <div className="pad-x"><ErrorBox message={errorText(idle.error)} onRetry={loadIdle} /></div>
           ) : (
-            <Grid cards={idle.cards!} onOpen={open} />
+            <Rows cards={idle.cards!} onOpen={open} bySeries={bySeries} />
           )}
         </>
       ) : (
@@ -138,7 +169,10 @@ export function SearchScreen() {
                 {filter !== 'all' && <button className="btn sm sec" onClick={() => setFilter('all')}>ดูผลทั้งหมด</button>}
               </div>
             ) : (
-              <Grid cards={shown} onOpen={open} />
+              <>
+                <p className="rcount" role="status">เจอ {shown.length} เรื่อง</p>
+                <Rows cards={shown} onOpen={open} bySeries={bySeries} />
+              </>
             )
           })()}
         </>
@@ -147,34 +181,42 @@ export function SearchScreen() {
   )
 }
 
-function Grid({ cards, onOpen }: { cards: SeriesCard[]; onOpen: (c: SeriesCard) => void }) {
+function Rows({ cards, onOpen, bySeries }: { cards: SeriesCard[]; onOpen: (c: SeriesCard) => void; bySeries: Map<number, Entry> }) {
   return (
-    <div className="rgrid" role="list">
-      {cards.map((c) => (
-        <div key={c.id} className="card" role="listitem">
-          <button className="po" onClick={() => onOpen(c)} aria-label={`เปิด ${c.title}`}>
-            <PosterImg src={c.posterUrl} alt="" />
-            <span className="badges">
-              {c.dub && <span className="badge dub">พากย์</span>}
-              {c.sub && <span className="badge sub">ซับ</span>}
+    <div className="rlist" role="list">
+      {cards.map((c) => {
+        const r = searchRow(c, bySeries.get(c.id))
+        // the synopsis is only known for series whose page was opened before (no extra requests per search)
+        const synopsis = peekSeries(c.id)?.description
+        return (
+          <button key={c.id} className="dres" role="listitem" onClick={() => onOpen(c)} aria-label={`เปิด ${c.title}`}>
+            <span className="th">
+              <Pic src={c.posterUrl} />
+              {r.badge && <span className="dur">{r.badge}</span>}
+              {r.progress > 0 && <span className="pr"><i style={{ width: `${r.progress * 100}%` }} /></span>}
+            </span>
+            <span className="t">
+              <b>{c.title}</b>
+              <span>{r.meta}</span>
+              {synopsis && <p>{synopsis}</p>}
             </span>
           </button>
-          <button className="n" onClick={() => onOpen(c)} title={c.fullTitle}>{c.title}</button>
-          <div className="s">{c.episodeRangeText}</div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
 
 function SkeletonGrid() {
   return (
-    <div className="rgrid" aria-busy="true" aria-label="กำลังโหลด">
-      {Array.from({ length: 10 }, (_, i) => (
-        <div key={i} className="card">
-          <div className="po sk" />
-          <div className="sk-line" style={{ width: '85%', height: 14 }} />
-          <div className="sk-line" style={{ width: '45%', height: 12 }} />
+    <div className="rlist" aria-busy="true" aria-label="กำลังโหลด">
+      {Array.from({ length: 5 }, (_, i) => (
+        <div key={i} className="dres">
+          <div className="th sk" />
+          <div className="t">
+            <div className="sk-line" style={{ width: '60%', height: 17 }} />
+            <div className="sk-line" style={{ width: '35%', height: 12, marginTop: 10 }} />
+          </div>
         </div>
       ))}
     </div>

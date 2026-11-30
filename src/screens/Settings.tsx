@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import {
-  ChevronRight, Cloud, CloudOff, Gauge, Keyboard, Link2Off, PictureInPicture2, RefreshCw, SkipForward, TriangleAlert, Check
+  ChevronRight, Clapperboard, Cloud, CloudOff, Gauge, Keyboard, Link2Off, PictureInPicture2, RefreshCw, SkipForward, TriangleAlert, Check
 } from 'lucide-react'
 import { useAppData } from '../hooks/appData'
 import { hhmm, liveCount } from '../lib/format'
@@ -87,8 +87,11 @@ export function SettingsScreen() {
       <div className="grp">
         <h4>การเล่น</h4>
         <div className="box">
-          <Item icon={<SkipForward size={20} />} title="เล่นตอนถัดไปอัตโนมัติ" sub="นับถอยหลัง 3 วิ ตอนถึง ED" labelId="autonext">
+          <Item icon={<SkipForward size={20} />} title="เล่นตอนถัดไปอัตโนมัติ" sub="นับถอยหลัง 10 วิ ตอนถึง ED" labelId="autonext">
             <Switch on={settings.autoNext} label="เล่นตอนถัดไปอัตโนมัติ" onChange={(v) => setSettings({ autoNext: v })} />
+          </Item>
+          <Item icon={<Clapperboard size={20} />} title="เปิดหน้าดูแบบโรงหนังเสมอ" sub="วิดีโอเต็มความกว้าง รายการตอนอยู่ใต้ · กด T ตอนดูเพื่อสลับ">
+            <Switch on={settings.theater} label="เปิดหน้าดูแบบโรงหนังเสมอ" onChange={(v) => setSettings({ theater: v })} />
           </Item>
           <Item icon={<Gauge size={20} />} title="ความเร็วเริ่มต้น" sub="จำค่าที่ใช้ล่าสุดเอง">
             <button
