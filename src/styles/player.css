@@ -92,6 +92,9 @@ html,body,#root{margin:0;height:100%;background:#000}
 .a7p .menu { position: absolute; bottom: 38px; right: 0; min-width: 92px; background: var(--surface-3); border: 1px solid var(--line-strong); border-radius: 12px; padding: 6px; display: flex; flex-direction: column; box-shadow: 0 14px 40px rgba(0,0,0,.6); z-index: 5; }
 .a7p .menu button { height: 32px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--text-2); }
 .a7p .menu button:hover { background: rgba(255,255,255,.08); color: var(--text); }
+.a7p .menu.qmenu { min-width: 210px; }
+.a7p .menu.qmenu button { display: flex; align-items: center; justify-content: space-between; gap: 16px; white-space: nowrap; }
+.a7p .menu.qmenu button small { font-size: 11px; color: var(--text-3); }
 .a7p .menu button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 
 /* side panel */

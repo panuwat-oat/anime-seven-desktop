@@ -1,3 +1,5 @@
+import type { QualityLevel } from './quality'
+
 /** Common surface so the controller drives hls.js and YouTube identically (like Media3 Player on Android). */
 
 export interface EngineSnapshot {
@@ -30,6 +32,14 @@ export interface AudioTrackInfo {
   lang: string
 }
 
+export interface QualityInfo {
+  levels: QualityLevel[]
+  /** Chosen level index; QUALITY_AUTO (-1) = automatic. */
+  selected: number
+  /** Level index currently being played (-1 unknown). */
+  current: number
+}
+
 export interface PlayerEngine {
   readonly kind: 'hls' | 'youtube'
   load(o: LoadOptions): void
@@ -43,6 +53,9 @@ export interface PlayerEngine {
   /** hls only: the audio renditions of the loaded stream and the active one (empty / -1 before the manifest). */
   audioTracks?(): { tracks: AudioTrackInfo[]; current: number }
   setAudioTrack?(id: number): void
+  /** hls only: renditions of the loaded stream (picker shows when 2+ distinct heights). Resets to the highest on every load(). */
+  qualityInfo?(): QualityInfo
+  setQuality?(index: number): void
   /** Stop playback and release the current source (the engine stays usable). */
   stop(): void
   destroy(): void

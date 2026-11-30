@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowLeft, Gauge, Languages, List, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Pin, PinOff, Play, RotateCcw,
+  ArrowLeft, Gauge, Hd, Languages, List, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Pin, PinOff, Play, RotateCcw,
   RotateCw, Scissors, SkipForward, Undo2, Volume1, Volume2, VolumeX, X
 } from 'lucide-react'
 import { PlayerController, INITIAL_UI, type PlayerProps } from './controller'
 import { HlsEngine } from './hlsEngine'
 import { YouTubeEngine } from './youtubeEngine'
 import { EpisodePanel, ErrorView, LoadingView, NextCard, ShortcutsDialog, Timeline } from './parts'
+import { hasQualityChoice, qualityButtonLabel, qualityOptions } from './quality'
 import { PLAYBACK_RATES, formatRate, formatTime } from './format'
 
 export type { PlayerProps, PlayerEpisode, SkipTimes } from './controller'
@@ -37,6 +38,7 @@ export function Player(props: PlayerProps) {
   const [shortcuts, setShortcuts] = useState(false)
   const [rateMenu, setRateMenu] = useState(false)
   const [audioMenu, setAudioMenu] = useState(false)
+  const [qualityMenu, setQualityMenu] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [fsHint, setFsHint] = useState(false)
   const [width, setWidth] = useState(1280)
@@ -202,6 +204,7 @@ export function Player(props: PlayerProps) {
           else if (shortcuts) setShortcuts(false)
           else if (rateMenu) setRateMenu(false)
           else if (audioMenu) setAudioMenu(false)
+          else if (qualityMenu) setQualityMenu(false)
           else if (fs) void toggleFs(false)
           else handled = false
           break
@@ -215,7 +218,7 @@ export function Player(props: PlayerProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [ctl, fs, shortcuts, rateMenu, audioMenu, toggleFs, toggleMini, poke])
+  }, [ctl, fs, shortcuts, rateMenu, audioMenu, qualityMenu, toggleFs, toggleMini, poke])
 
   // ---- global media keys (work while the app is in the background)
   useEffect(() => {
@@ -229,15 +232,16 @@ export function Player(props: PlayerProps) {
 
   // close the speed menu on outside click
   useEffect(() => {
-    if (!rateMenu && !audioMenu) return
+    if (!rateMenu && !audioMenu && !qualityMenu) return
     const close = (e: MouseEvent) => {
       const inside = (e.target as HTMLElement).closest<HTMLElement>('.rate-wrap')?.dataset.menu
       if (inside !== 'rate') setRateMenu(false)
       if (inside !== 'audio') setAudioMenu(false)
+      if (inside !== 'quality') setQualityMenu(false)
     }
     window.addEventListener('mousedown', close)
     return () => window.removeEventListener('mousedown', close)
-  }, [rateMenu, audioMenu])
+  }, [rateMenu, audioMenu, qualityMenu])
 
   // single click = play/pause, double click = fullscreen (single click delayed so a double does not toggle twice)
   const onSurfaceClick = () => {
@@ -256,7 +260,7 @@ export function Player(props: PlayerProps) {
     if (b && e.detail > 0) window.setTimeout(() => b.blur(), 0)
   }
 
-  const hideControls = !active && ui.playing && !rateMenu && !audioMenu && !dragging && !shortcuts && !ui.upNext
+  const hideControls = !active && ui.playing && !rateMenu && !audioMenu && !qualityMenu && !dragging && !shortcuts && !ui.upNext
   const ready = ui.phase === 'ready'
   const ad = ui.adShowing
   const title = ui.seriesTitle || props.title
@@ -372,6 +376,43 @@ export function Player(props: PlayerProps) {
                     <button className="chip ed" onClick={() => ctl?.markEdStart()} title="ตั้งจุด ED เริ่ม (E)">
                       <Scissors size={14} />ED เริ่ม
                     </button>
+                    {hasQualityChoice(ui.qualityLevels) && (
+                      <div className="rate-wrap" data-menu="quality">
+                        <button
+                          className="chip"
+                          aria-haspopup="menu"
+                          aria-expanded={qualityMenu}
+                          aria-label="ความชัดวิดีโอ"
+                          title="ความชัดวิดีโอ"
+                          onClick={() => {
+                            setRateMenu(false)
+                            setAudioMenu(false)
+                            setQualityMenu((v) => !v)
+                          }}
+                        >
+                          <Hd size={14} />{qualityButtonLabel(ui.qualityLevels, ui.qualitySel, ui.qualityCur)}
+                        </button>
+                        {qualityMenu && (
+                          <div className="menu qmenu" role="menu" aria-label="ความชัดวิดีโอ">
+                            {qualityOptions(ui.qualityLevels, ui.qualitySel, ui.qualityCur).map((o) => (
+                              <button
+                                key={o.index}
+                                role="menuitemradio"
+                                aria-checked={o.selected}
+                                className={o.selected ? 'on' : ''}
+                                onClick={() => {
+                                  ctl?.setQuality(o.index)
+                                  setQualityMenu(false)
+                                }}
+                              >
+                                <span>{o.label}</span>
+                                {o.note && <small>{o.note}</small>}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {ui.audioTracks.length > 1 && (
                       <div className="rate-wrap" data-menu="audio">
                         <button
@@ -382,6 +423,7 @@ export function Player(props: PlayerProps) {
                           title="ภาษาเสียง"
                           onClick={() => {
                             setRateMenu(false)
+                            setQualityMenu(false)
                             setAudioMenu((v) => !v)
                           }}
                         >
@@ -414,6 +456,7 @@ export function Player(props: PlayerProps) {
                         aria-expanded={rateMenu}
                         onClick={() => {
                           setAudioMenu(false)
+                          setQualityMenu(false)
                           setRateMenu((v) => !v)
                         }}
                       >
@@ -505,6 +548,7 @@ export function Player(props: PlayerProps) {
               )}
             </div>
           )}
+          {ready && ui.bufferHint && !ad && <div className="ptoast qhint" role="status">{ui.bufferHint}</div>}
           {ready && ui.osd && <div className="osd" key={ui.osd.id}>{ui.osd.text}</div>}
           {ready && fsHint && (
             <div className="hint">กด <span className="kbd">Esc</span> เพื่อออกจากเต็มจอ</div>

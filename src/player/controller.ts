@@ -4,6 +4,7 @@
  */
 import { SkipController } from './skip'
 import type { AudioTrackInfo, PlayerEngine } from './engine'
+import { QUALITY_AUTO, bufferHintText, shouldShowBufferHint, type QualityLevel } from './quality'
 import { neighbourEp, splitTitle, formatTime } from './format'
 import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
 import { videoIdOf } from './youtubeEngine'
@@ -82,6 +83,12 @@ export interface UiState {
   /** Audio renditions of the stream (only filled by the hls engine; the picker shows when there are 2+). */
   audioTracks: AudioTrackInfo[]
   audioTrack: number
+  /** Renditions of the stream (hls only; the quality picker shows with 2+ distinct heights) + chosen / playing level. */
+  qualityLevels: QualityLevel[]
+  qualitySel: number
+  qualityCur: number
+  /** "Loading 1080p… pick 360p" notice while buffering on a fixed quality. */
+  bufferHint: string | null
   rate: number
   volume: number
   muted: boolean
@@ -109,7 +116,7 @@ const TICK_MS = 250
 export const INITIAL_UI: UiState = {
   phase: 'loading', loadStep: 0, startLabel: '', errorText: '', ep: 0, epLabel: '', seriesTitle: '', subtitle: '',
   prevEp: null, nextEp: null, playing: false, buffering: false, pos: 0, dur: 0, buffered: 0, adShowing: false,
-  audioTracks: [], audioTrack: -1, rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
+  audioTracks: [], audioTrack: -1, qualityLevels: [], qualitySel: QUALITY_AUTO, qualityCur: -1, bufferHint: null, rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
   osd: null, upNext: null, poster: null, hasPreview: false, watched: [], curRec: null, prefetchedEp: null
 }
 
@@ -129,6 +136,9 @@ export class PlayerController {
   private destroyed = false
   /** Language the user picked in the audio menu; re-applied to the next episode's stream. */
   private audioLang: string | null = null
+  /** Buffering-hint bookkeeping (per episode). */
+  private bufferingSince: number | null = null
+  private bufferHintShown = false
   private prefetch: { ep: number; p: Promise<VideoInfo | null> } | null = null
   private cues: ThumbCue[] = []
   private unsubHistory: (() => void) | null = null
@@ -226,8 +236,11 @@ export class PlayerController {
     this.cues = []
     this.set({
       phase: 'loading', loadStep: 0, ep, errorText: '', pill: null, pos: 0, dur: 0, buffered: 0, playing: false,
-      buffering: false, startLabel: '', adShowing: false, poster: null, hasPreview: false, audioTracks: [], audioTrack: -1
+      buffering: false, startLabel: '', adShowing: false, poster: null, hasPreview: false, audioTracks: [], audioTrack: -1,
+      qualityLevels: [], qualitySel: QUALITY_AUTO, qualityCur: -1, bufferHint: null
     })
+    this.bufferingSince = null
+    this.bufferHintShown = false
     try {
       const episode = this.eps.find((e) => e.ep === ep)
       if (!episode) throw { kind: 'NotFound', message: `ไม่พบตอนที่ ${ep}` } satisfies A7Error
@@ -385,6 +398,7 @@ export class PlayerController {
       adShowing: snap.adShowing
     })
     this.syncAudio()
+    this.syncQuality(snap.buffering)
     if (snap.ended) {
       if (!this.endedHandled) {
         this.endedHandled = true
@@ -558,6 +572,34 @@ export class PlayerController {
       const want = a.tracks.find((t) => t.lang === this.audioLang)
       if (want && want.id !== a.current) this.engine.setAudioTrack?.(want.id)
     }
+  }
+
+  /** Mirror the engine's quality renditions into the UI state and drive the slow-network hint. */
+  private syncQuality(buffering: boolean): void {
+    const q = this.engine.qualityInfo?.()
+    if (!q) return
+    const cur = this.state.qualityLevels
+    const same = cur.length === q.levels.length && cur.every((l, i) => l.height === q.levels[i].height && l.bitrate === q.levels[i].bitrate)
+    if (!same || this.state.qualitySel !== q.selected || this.state.qualityCur !== q.current) {
+      this.set({ qualityLevels: same ? cur : q.levels, qualitySel: q.selected, qualityCur: q.current })
+    }
+    const now = performance.now()
+    if (!buffering) {
+      this.bufferingSince = null
+      if (this.state.bufferHint) this.set({ bufferHint: null })
+      return
+    }
+    this.bufferingSince ??= now
+    if (shouldShowBufferHint({ levels: q.levels, selected: q.selected, bufferingMs: now - this.bufferingSince, alreadyShown: this.bufferHintShown })) {
+      this.bufferHintShown = true
+      this.set({ bufferHint: bufferHintText(q.levels, q.selected) })
+    }
+  }
+
+  setQuality(index: number): void {
+    this.engine.setQuality?.(index)
+    this.bufferingSince = null
+    this.set({ qualitySel: index, bufferHint: null })
   }
 
   setAudioTrack(id: number): void {

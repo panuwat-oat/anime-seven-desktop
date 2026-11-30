@@ -1,5 +1,6 @@
 import Hls from 'hls.js'
-import type { AudioTrackInfo, EngineSnapshot, LoadOptions, PlayerEngine } from './engine'
+import type { AudioTrackInfo, EngineSnapshot, LoadOptions, PlayerEngine, QualityInfo } from './engine'
+import { QUALITY_AUTO } from './quality'
 
 /** Index of the sharpest level (tallest, then highest bitrate); -1 when there are none. */
 export function topLevel(levels: ReadonlyArray<{ height?: number; bitrate?: number }>): number {
@@ -21,6 +22,9 @@ export class HlsEngine implements PlayerEngine {
   private wantPlay = false
   private loadedData = false
   private retries = 0
+  /** Level the user picked for this episode (QUALITY_AUTO = ABR); reset to the sharpest on every load. */
+  private selectedLevel = QUALITY_AUTO
+  private currentLevel = -1
 
   constructor(container: HTMLElement) {
     const v = document.createElement('video')
@@ -51,6 +55,8 @@ export class HlsEngine implements PlayerEngine {
     this.loadedData = false
     this.waiting = true
     this.retries = 0
+    this.selectedLevel = QUALITY_AUTO
+    this.currentLevel = -1
     this.wantPlay = o.autoplay
     const v = this.video
     if (o.poster) v.poster = o.poster
@@ -88,10 +94,14 @@ export class HlsEngine implements PlayerEngine {
         // always the sharpest rendition (4hd has 360p + 1080p): rather wait for buffering than drop to 360p
         const top = topLevel(data.levels)
         if (top >= 0) {
+          this.selectedLevel = top
           hls.startLevel = top
           hls.currentLevel = top
         }
         if (this.wantPlay) void this.tryPlay()
+      })
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
+        this.currentLevel = data.level
       })
       hls.loadSource(o.src)
       hls.attachMedia(v)
@@ -135,6 +145,29 @@ export class HlsEngine implements PlayerEngine {
   }
   setAudioTrack(id: number): void {
     if (this.hls) this.hls.audioTrack = id
+  }
+
+  qualityInfo(): QualityInfo {
+    const h = this.hls
+    if (!h) return { levels: [], selected: QUALITY_AUTO, current: -1 }
+    return {
+      levels: h.levels.map((l) => ({ height: l.height ?? 0, bitrate: l.bitrate ?? 0 })),
+      selected: this.selectedLevel,
+      current: this.currentLevel >= 0 ? this.currentLevel : h.currentLevel
+    }
+  }
+  setQuality(index: number): void {
+    const h = this.hls
+    if (!h) return
+    this.selectedLevel = index
+    if (index === QUALITY_AUTO) {
+      h.currentLevel = -1
+    } else if (index >= 0 && index < h.levels.length) {
+      // currentLevel switches now (flushes the buffer); loadLevel/nextLevel keep ABR from drifting away from the pick
+      h.nextLevel = index
+      h.loadLevel = index
+      h.currentLevel = index
+    }
   }
 
   play(): void {
