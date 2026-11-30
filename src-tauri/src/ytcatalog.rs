@@ -157,6 +157,7 @@ impl YtCatalog {
                 sub: false,
                 episode_range_text: if d.episodes.is_empty() { String::new() } else { format!("ตอนที่ 1-{}", d.episodes.len()) },
                 youtube: Some(true),
+                slug: Some(d.slug.clone()),
             })
             .collect()
     }

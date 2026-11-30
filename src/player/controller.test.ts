@@ -25,13 +25,13 @@ class FakeEngine implements PlayerEngine {
 }
 
 function makeA7() {
-  const calls = { progress: [] as unknown[], watched: [] as number[], video: [] as number[], skip: [] as unknown[] }
+  const calls = { progress: [] as unknown[], progressFull: [] as { slug: string; patch: Record<string, unknown> }[], watched: [] as number[], video: [] as number[], skip: [] as unknown[] }
   const hist: History = {}
   const a7 = {
     video: vi.fn(async (id: number) => { calls.video.push(id); return { src: `a7v://m/${id}` } }),
     history: {
       get: async () => hist,
-      progress: vi.fn(async (_s: string, p: unknown) => { calls.progress.push(p) }),
+      progress: vi.fn(async (slug: string, p: unknown) => { calls.progress.push(p); calls.progressFull.push({ slug, patch: p as Record<string, unknown> }) }),
       markWatched: vi.fn(async (_s: string, ep: number) => { calls.watched.push(ep) }),
       setSkip: vi.fn(async (...a: unknown[]) => { calls.skip.push(a) }),
       remove: async () => undefined
@@ -182,6 +182,57 @@ describe('PlayerController', () => {
     c.retry()
     await vi.advanceTimersByTimeAsync(300)
     expect(c.getSnapshot().phase).toBe('ready')
+    c.destroy()
+  })
+  it('every progress patch keeps ep / url / nextUrl consistent across in-place episode switches', async () => {
+    const { a7, calls } = makeA7()
+    const eng = new FakeEngine()
+    const c = new PlayerController(a7, eng, props({ skip: { introEnd: 0, outroSkip: 0 }, ep: 1 }))
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+    eng.snap.pos = 100
+    await vi.advanceTimersByTimeAsync(5200)
+    c.next() // 1 -> 2, saves the old episode first
+    await vi.advanceTimersByTimeAsync(300)
+    eng.snap.pos = 200
+    await vi.advanceTimersByTimeAsync(5200)
+    c.next() // 2 -> 3
+    await vi.advanceTimersByTimeAsync(300)
+    eng.snap.pos = 1200 // >90%: done:true saves
+    await vi.advanceTimersByTimeAsync(5200)
+    eng.snap.ended = true
+    await vi.advanceTimersByTimeAsync(500)
+    c.destroy()
+    expect(calls.progressFull.length).toBeGreaterThan(6)
+    const urlOf = (ep: number) => `u${ep}`
+    for (const { patch } of calls.progressFull) {
+      const ep = patch.ep as number
+      expect(typeof ep).toBe('number')
+      expect(patch.url).toBe(urlOf(ep))
+      expect(patch.nextUrl).toBe(ep < 3 ? urlOf(ep + 1) : null)
+    }
+    expect(new Set(calls.progressFull.map((x) => x.patch.ep))).toEqual(new Set([1, 2, 3]))
+  })
+
+  it('never writes history under another slug or for an episode of another series', async () => {
+    const { a7, calls } = makeA7()
+    const eng = new FakeEngine()
+    const c = new PlayerController(a7, eng, props({ skip: { introEnd: 0, outroSkip: 0 }, ep: 2 }))
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+    const n = calls.progressFull.length
+    // a stray props update for a different series (e.g. an anime-seven episode list for a yt-* player) is ignored
+    c.setProps(props({ slug: 'yt-dr-stone', ep: 244, episodes: [243, 244, 245].map((ep) => ({ ep, playId: 900 + ep, url: `https://www.anime-seven.com/play/9/x-${ep}.html`, season: 0, label: '', compilation: false })) }))
+    eng.snap.pos = 300
+    await vi.advanceTimersByTimeAsync(5200)
+    expect(c.getSnapshot().ep).toBe(2)
+    expect(calls.progressFull.length).toBeGreaterThan(n)
+    for (const { slug, patch } of calls.progressFull) {
+      expect(slug).toBe('s')
+      expect([1, 2, 3]).toContain(patch.ep)
+      expect(String(patch.url)).not.toContain('anime-seven.com')
+    }
+    expect((a7.history.markWatched as ReturnType<typeof vi.fn>).mock.calls.every((x) => x[0] === 's')).toBe(true)
     c.destroy()
   })
 })

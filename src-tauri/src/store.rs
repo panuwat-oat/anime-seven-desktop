@@ -45,6 +45,10 @@ impl HistoryStore {
     pub fn snapshot(&self) -> History {
         self.h.lock().unwrap().clone()
     }
+    /// True when the live record for `slug` is already marked done.
+    pub fn is_done(&self, slug: &str) -> bool {
+        self.h.lock().unwrap().get(slug).and_then(|v| v.as_object()).map(|r| !H::is_deleted(r) && r.get("done").and_then(|d| d.as_bool()).unwrap_or(false)).unwrap_or(false)
+    }
     pub fn skip_for(&self, slug: &str) -> SkipTimes {
         H::skip_for(slug, self.h.lock().unwrap().get(slug).and_then(|v| v.as_object()))
     }
@@ -53,7 +57,8 @@ impl HistoryStore {
         self.mutate(Some(push_now), |h| H::update_record(h, slug, patch, now_ms()));
     }
     pub fn mark_watched(&self, slug: &str, ep: i64) {
-        self.mutate(None, |h| H::mark_watched_in(h, slug, ep));
+        // a newly watched episode goes out right away (no-op, hence no event, when ep was already marked)
+        self.mutate(Some(true), |h| H::mark_watched_in(h, slug, ep));
     }
     pub fn set_skip(&self, slug: &str, intro_end: Option<f64>, outro_skip: Option<f64>) {
         self.mutate(Some(true), |h| H::set_skip_in(h, slug, intro_end, outro_skip, now_ms()));
@@ -255,7 +260,7 @@ mod tests {
         s.update("a", &p, true);
         s.mark_watched("a", 5);
         s.mark_watched("a", 5); // no change -> no event
-        assert_eq!(*seen.lock().unwrap(), vec![Some(false), Some(true), None]);
+        assert_eq!(*seen.lock().unwrap(), vec![Some(false), Some(true), Some(true)]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

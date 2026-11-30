@@ -6,6 +6,7 @@ import { useNav } from '../hooks/nav'
 import { errorText, fmtTime, skipFor } from '../lib/format'
 import { epName, progressOf, resumeTarget } from '../lib/resume'
 import { useSeries } from '../lib/seriesCache'
+import { ytThumb } from '../lib/entries'
 import { usePrefetched } from '../lib/prefetch'
 import { ErrorBox, PosterImg } from '../components/Common'
 import { SkipDialog } from '../components/SkipDialog'
@@ -128,7 +129,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: (msg: s
   return (
     <div className="series">
       <div className="left">
-        <div className="po"><PosterImg src={d.posterUrl} alt={d.title} /></div>
+        <div className="po"><PosterImg src={d.posterUrl || (d.youtube ? ytThumb(d.episodes[0]?.url) : undefined)} alt={d.title} /></div>
         <button className="btn" onClick={resume} disabled={d.episodes.length === 0}>
           <Play size={16} fill="currentColor" strokeWidth={0} />
           {rec

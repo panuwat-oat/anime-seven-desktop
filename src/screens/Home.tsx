@@ -3,7 +3,7 @@ import { Cloud, List, Play, Scissors, Search, Trash2 } from 'lucide-react'
 import type { SeriesCard, SeriesDetail } from '../shared-types'
 import { useAppData } from '../hooks/appData'
 import { useNav } from '../hooks/nav'
-import { buildEntries, cardSubtitle, epOf, langText, ytSlug, type Entry } from '../lib/entries'
+import { buildEntries, cardSubtitle, epOf, isYtSlug, langText, posterFor, ytSlug, type Entry } from '../lib/entries'
 import { errorText, fmtTime, skipFor } from '../lib/format'
 import { epName, progressOf, resumeTarget } from '../lib/resume'
 import { fetchSeries, peekSeries, useWarmSeries } from '../lib/seriesCache'
@@ -58,8 +58,8 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
   }
 
   const hero = entries[0]
-  const heroIsYt = hero?.slug.startsWith('yt-')
-  const watching = entries.filter((e, i) => i > 0 && !e.slug.startsWith('yt-'))
+  const heroIsYt = hero ? isYtSlug(hero.slug) : false
+  const watching = entries.filter((e, i) => i > 0 && !isYtSlug(e.slug))
 
   const openMenu = (ev: React.MouseEvent, entry: Entry) => {
     ev.preventDefault()
@@ -86,13 +86,13 @@ export function HomeScreen({ flash }: { flash: (msg: string) => void }) {
         </div>
       ) : (
         <>
-          {hero && <Hero entry={hero} isYt={!!heroIsYt} onPlay={() => void play(hero)} onOpen={() => openSeries(hero)} onMenu={(ev) => openMenu(ev, hero)} />}
+          {hero && <Hero entry={hero} yt={yt ?? []} isYt={!!heroIsYt} onPlay={() => void play(hero)} onOpen={() => openSeries(hero)} onMenu={(ev) => openMenu(ev, hero)} />}
           {watching.length > 0 && (
             <>
               <SectionHeader title="กำลังดู" trailing={`ทั้งหมด ${watching.length}`} />
               <div className="cards" role="list">
                 {watching.map((e) => (
-                  <WatchCard key={e.slug} entry={e} onPlay={() => void play(e)} onOpen={() => openSeries(e)} onMenu={(ev) => openMenu(ev, e)} />
+                  <WatchCard key={e.slug} entry={e} yt={yt ?? []} onPlay={() => void play(e)} onOpen={() => openSeries(e)} onMenu={(ev) => openMenu(ev, e)} />
                 ))}
               </div>
             </>
@@ -160,8 +160,9 @@ function useDetail(e: Entry | undefined): SeriesDetail | undefined {
   return e && e.seriesId !== null ? peekSeries(e.seriesId) : undefined
 }
 
-function Hero({ entry, isYt, onPlay, onOpen, onMenu }: {
+function Hero({ entry, yt, isYt, onPlay, onOpen, onMenu }: {
   entry: Entry
+  yt: SeriesCard[]
   isYt: boolean
   onPlay: () => void
   onOpen: () => void
@@ -172,7 +173,7 @@ function Hero({ entry, isYt, onPlay, onOpen, onMenu }: {
   const t = resumeTarget(r, d)
   const ep = Number(r.ep ?? 1)
   const e = epOf(d, ep)
-  const poster = d?.posterUrl ?? (r.poster as string | undefined)
+  const poster = posterFor(entry, d, yt)
   const title = r.title ?? d?.title ?? entry.slug
   const lang = langText(d)
   const epLabel = e?.label ? e.label : `ตอนที่ ${ep}`
@@ -214,8 +215,9 @@ function Hero({ entry, isYt, onPlay, onOpen, onMenu }: {
   )
 }
 
-function WatchCard({ entry, onPlay, onOpen, onMenu }: {
+function WatchCard({ entry, yt, onPlay, onOpen, onMenu }: {
   entry: Entry
+  yt: SeriesCard[]
   onPlay: () => void
   onOpen: () => void
   onMenu: (e: React.MouseEvent) => void
@@ -225,7 +227,7 @@ function WatchCard({ entry, onPlay, onOpen, onMenu }: {
   const title = r.title ?? d?.title ?? entry.slug
   const isNew = !!r.done && resumeTarget(r, d).next
   const sub = cardSubtitle(entry, d)
-  const poster = d?.posterUrl ?? (r.poster as string | undefined)
+  const poster = posterFor(entry, d, yt)
   return (
     <div className="card" role="listitem" onContextMenu={onMenu}>
       <button className="po" onClick={onPlay} aria-label={`เล่น ${title}`}>

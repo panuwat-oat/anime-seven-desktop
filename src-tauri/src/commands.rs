@@ -113,11 +113,13 @@ pub fn history_get(st: S<'_>) -> History {
     st.store.snapshot()
 }
 
-/// pos/dur/ep/url/title/seriesUrl/poster/done/nextUrl; `done: true` pushes to the gist immediately.
+/// pos/dur/ep/url/title/seriesUrl/poster/done/nextUrl; the first `done: true` pushes to the gist soon; later patches are throttled (30 s).
 #[tauri::command]
 pub fn history_progress(st: S<'_>, slug: String, patch: Map<String, Value>) {
     let patch: Map<String, Value> = patch.into_iter().map(|(k, v)| (k, H::normalize_numbers(&v))).collect();
-    let push_now = patch.get("done").and_then(|d| d.as_bool()).unwrap_or(false);
+    // Only the false -> true edge of `done` is "episode end" and pushes right away. The player keeps sending
+    // done:true every 5 s once past 90 %; those are plain throttled progress saves.
+    let push_now = patch.get("done").and_then(|d| d.as_bool()).unwrap_or(false) && !st.store.is_done(&slug);
     st.store.update(&slug, &patch, push_now);
 }
 

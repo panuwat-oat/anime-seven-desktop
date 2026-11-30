@@ -46,3 +46,8 @@ src             main.tsx Root.tsx PlayerView.tsx a7.ts (window.a7 shim) shared-t
    (the private key stays outside the repo; only the public key is in `tauri.conf.json`).
 3. Upload the NSIS installer, its `.sig` and `latest.json` to a GitHub release of `panuwat-oat/anime-seven-desktop`
    (the updater endpoint is `releases/latest/download/latest.json`).
+
+## Testing without touching your gist
+
+Run any instance with `A7_NO_SYNC=1`: sync stays Off, nothing is pulled or pushed, credentials in Credential Manager are not read or cleared.
+

@@ -22,6 +22,9 @@ pub struct SeriesCard {
     pub episode_range_text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub youtube: Option<bool>,
+    /// History slug of a YouTube catalog entry (`yt-<key>`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -220,6 +223,7 @@ pub fn parse_series_cards(html: &str) -> Vec<SeriesCard> {
                 full_title: full,
                 poster_url: poster,
                 youtube: None,
+                slug: None,
             })
         })
         .collect()

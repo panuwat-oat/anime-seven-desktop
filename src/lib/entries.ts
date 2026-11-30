@@ -10,7 +10,7 @@ export interface Entry {
 
 /** slug of a YouTube catalog card: url `yt://dr-stone` -> `yt-dr-stone`. */
 export function ytSlug(c: SeriesCard): string {
-  return 'yt-' + c.url.replace(/^yt:\/\//, '')
+  return c.slug || 'yt-' + c.url.replace(/^yt:\/\//, '')
 }
 
 export function buildEntries(h: History, yt: SeriesCard[]): Entry[] {
@@ -20,8 +20,32 @@ export function buildEntries(h: History, yt: SeriesCard[]): Entry[] {
     .map(([slug, record]) => ({
       slug,
       record,
-      seriesId: seriesIdOf(record.seriesUrl) ?? yt.find((c) => ytSlug(c) === slug)?.id ?? null
+      // a yt-* record always belongs to its catalog series, whatever seriesUrl says
+      seriesId: isYtSlug(slug) ? yt.find((c) => ytSlug(c) === slug)?.id ?? null : seriesIdOf(record.seriesUrl)
     }))
+}
+
+export function isYtSlug(slug: string): boolean {
+  return slug.startsWith('yt-')
+}
+
+/** i.ytimg.com thumbnail of a YouTube watch / youtu.be / embed URL (or a bare 11-char id). */
+export function ytThumb(url: string | undefined | null): string | undefined {
+  if (!url) return undefined
+  const m = /(?:[?&]v=|youtu\.be\/|\/embed\/)([\w-]{11})/.exec(url) ?? /^([\w-]{11})$/.exec(url)
+  return m ? `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg` : undefined
+}
+
+/**
+ * Poster of a history entry. yt-* series use the YouTube catalog poster (never another series' detail),
+ * falling back to a thumbnail of the recorded video; web series use the series page poster, then the record's.
+ */
+export function posterFor(e: Entry, d: SeriesDetail | undefined | null, yt: SeriesCard[]): string | undefined {
+  if (isYtSlug(e.slug)) {
+    const card = yt.find((c) => ytSlug(c) === e.slug)
+    return card?.posterUrl || (d?.youtube ? d.posterUrl : '') || ytThumb(d?.episodes[0]?.url) || ytThumb(card?.url) || undefined
+  }
+  return d?.posterUrl || (e.record.poster as string | undefined) || undefined
 }
 
 export function langText(d: SeriesDetail | undefined | null): string {

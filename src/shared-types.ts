@@ -13,6 +13,8 @@ export interface SeriesCard {
   episodeRangeText: string
   /** true for entries from the YouTube catalog. */
   youtube?: boolean
+  /** History slug of a YouTube catalog entry (`yt-<key>`). */
+  slug?: string
 }
 
 export interface Episode {

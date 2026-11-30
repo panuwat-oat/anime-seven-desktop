@@ -7,7 +7,7 @@ import type { PlayerEngine } from './engine'
 import { neighbourEp, splitTitle, formatTime } from './format'
 import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
 import { videoIdOf } from './youtubeEngine'
-import type { A7Api, A7Error, Episode, HistRecord, VideoInfo } from '../shared-types'
+import type { A7Api, A7Error, Episode, HistRecord, ProgressPatch, VideoInfo } from '../shared-types'
 
 export type PlayerEpisode = Episode & {
   /** Optional thumbnail (episode list + next-episode card). */
@@ -110,12 +110,15 @@ export class PlayerController {
   private cues: ThumbCue[] = []
   private unsubHistory: (() => void) | null = null
   private props: PlayerProps
+  /** A controller belongs to ONE series for its whole life; nothing may be written under another slug. */
+  private readonly slug: string
   private eps: PlayerEpisode[] = []
   /** Per-series skip times (a compilation episode overrides them only while it plays). */
   private baseSkip: SkipTimes = { introEnd: 0, outroSkip: 0 }
 
   constructor(private a7: A7Api, private engine: PlayerEngine, props: PlayerProps) {
     this.props = props
+    this.slug = props.slug
     this.engine.onError = (msg) => {
       this.saveProgress()
       this.fail(msg)
@@ -136,6 +139,7 @@ export class PlayerController {
   }
 
   setProps(p: PlayerProps): void {
+    if (p.slug !== this.slug) return // a different series needs a fresh controller (Player remounts); never mix episode lists
     const prev = this.props
     this.props = p
     this.eps = [...p.episodes].sort((a, b) => a.ep - b.ep)
@@ -206,7 +210,6 @@ export class PlayerController {
       const nums = this.eps.map((e) => e.ep)
       const prevN = neighbourEp(nums, ep, false)
       const nextN = neighbourEp(nums, ep, true)
-      const nextEpisode = this.eps.find((e) => e.ep === nextN)
 
       let rec: HistRecord | undefined
       try {
@@ -224,15 +227,12 @@ export class PlayerController {
       // a compilation is one long clip: nothing to auto-skip
       const st: SkipTimes = episode.compilation ? { introEnd: 0, outroSkip: 0 } : { ...this.baseSkip }
       const yt = !!this.props.youtube
-      void this.a7.history.progress(this.props.slug, {
+      this.writeProgress(ep, {
         title: this.props.title,
         seriesUrl: yt ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
-        ep,
-        url: episode.url,
         pos: Math.floor(resume),
         dur: sameEp ? prev?.dur ?? 0 : 0,
-        done: false,
-        nextUrl: nextEpisode?.url ?? null
+        done: false
       })
 
       const [en, th] = splitTitle(this.props.title)
@@ -362,25 +362,43 @@ export class PlayerController {
     }
   }
 
+  /**
+   * The only way progress reaches history. Every patch carries ep + url (+ nextUrl) of the SAME episode, taken from
+   * this series' episode list, so a record can never end up with ep N and the page URL of N+1. Patches for another
+   * slug or for an episode that is not in this series are dropped.
+   */
+  private writeProgress(ep: number, extra: Omit<ProgressPatch, 'ep' | 'url' | 'nextUrl'> = {}, slug: string = this.slug): void {
+    if (slug !== this.slug) return
+    const episode = this.eps.find((e) => e.ep === ep)
+    if (!episode) return
+    const nextN = neighbourEp(this.eps.map((e) => e.ep), ep, true)
+    const nextUrl = this.eps.find((e) => e.ep === nextN)?.url ?? null
+    void this.a7.history.progress(this.slug, { ...extra, ep, url: episode.url, nextUrl })
+  }
+
+  private writeWatched(ep: number): void {
+    if (!this.eps.some((e) => e.ep === ep)) return
+    void this.a7.history.markWatched(this.slug, ep)
+  }
+
   /** Write pos/dur (and done+watched past 90%). No-op until playback has a real position. */
   saveProgress(): void {
     if (this.state.phase !== 'ready') return
     const s = this.engine.snapshot()
     if (s.pos <= 0 || s.dur <= 0) return
-    const patch: { pos: number; dur: number; ep: number; done?: boolean } = {
-      pos: Math.floor(s.pos), dur: Math.floor(s.dur), ep: this.state.ep
-    }
+    const ep = this.state.ep
+    const extra: ProgressPatch = { pos: Math.floor(s.pos), dur: Math.floor(s.dur) }
     if (s.pos / s.dur > 0.9) {
-      patch.done = true
-      void this.a7.history.markWatched(this.props.slug, this.state.ep)
+      extra.done = true
+      this.writeWatched(ep)
     }
-    void this.a7.history.progress(this.props.slug, patch)
+    this.writeProgress(ep, extra)
   }
 
   private onEnded(): void {
     const ep = this.state.ep
-    void this.a7.history.markWatched(this.props.slug, ep)
-    void this.a7.history.progress(this.props.slug, { done: true, ep })
+    this.writeWatched(ep)
+    this.writeProgress(ep, { done: true })
     if (this.skip.onEnded().kind === 'NextEpisode') this.onNextReached()
   }
 
@@ -423,7 +441,7 @@ export class PlayerController {
 
   switchTo(ep: number, auto = false): void {
     if (this.state.phase === 'ready') {
-      if (auto) void this.a7.history.markWatched(this.props.slug, this.state.ep)
+      if (auto) this.writeWatched(this.state.ep)
       this.saveProgress()
     }
     void this.load(ep)
