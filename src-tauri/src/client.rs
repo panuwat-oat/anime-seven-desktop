@@ -3,18 +3,20 @@ use crate::cf::CfFn;
 use crate::error::{A7Error, Kind, Res};
 use crate::net::Net;
 use crate::parsers::{self as P, SeriesCard, SeriesDetail, VideoSource, BASE};
+use crate::fourhd::{self, HdCatalog};
 use crate::ytcatalog::{self, YtCatalog};
 use std::sync::{Arc, RwLock};
 
 pub struct Client {
     pub net: Arc<Net>,
     pub yt: Arc<YtCatalog>,
+    pub hd: Arc<HdCatalog>,
     cf: RwLock<Option<CfFn>>,
 }
 
 impl Client {
-    pub fn new(net: Arc<Net>, yt: Arc<YtCatalog>) -> Arc<Client> {
-        Arc::new(Client { net, yt, cf: RwLock::new(None) })
+    pub fn new(net: Arc<Net>, yt: Arc<YtCatalog>, hd: Arc<HdCatalog>) -> Arc<Client> {
+        Arc::new(Client { net, yt, hd, cf: RwLock::new(None) })
     }
 
     pub fn set_cf(&self, f: CfFn) {
@@ -65,6 +67,9 @@ impl Client {
         if ytcatalog::is_yt(id) {
             return self.yt.detail(id).ok_or_else(|| A7Error::new(Kind::NotFound, format!("no YouTube series {id}")));
         }
+        if fourhd::is_4hd(id) {
+            return self.hd.series(&self.net, id).await;
+        }
         P::parse_series_detail(&self.get(&format!("{BASE}/{id}/"), None).await?, Some(id))
     }
 
@@ -77,6 +82,11 @@ impl Client {
     pub async fn player_urls(&self, play_id: i64) -> Res<Vec<String>> {
         let html = self.get(&format!("{BASE}/playervy/{play_id}"), Some(&format!("{BASE}/playery/{play_id}"))).await?;
         Ok(P::parse_player_urls(&html))
+    }
+
+    /// 4hd episode page -> master.m3u8 (always resolved fresh: the token is bound to the UA and expires in ~3 h).
+    pub async fn fourhd_source(&self, episode_url: &str) -> Res<fourhd::Master> {
+        fourhd::resolve(&self.net, episode_url).await
     }
 
     pub async fn video_source(&self, play_id: i64) -> Res<VideoSource> {

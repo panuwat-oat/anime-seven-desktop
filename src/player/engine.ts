@@ -23,6 +23,13 @@ export interface LoadOptions {
   poster?: string
 }
 
+export interface AudioTrackInfo {
+  id: number
+  name: string
+  /** BCP-47-ish code from the playlist ("th", "en"); may be empty. */
+  lang: string
+}
+
 export interface PlayerEngine {
   readonly kind: 'hls' | 'youtube'
   load(o: LoadOptions): void
@@ -33,6 +40,9 @@ export interface PlayerEngine {
   setVolume(v: number): void
   setMuted(m: boolean): void
   snapshot(): EngineSnapshot
+  /** hls only: the audio renditions of the loaded stream and the active one (empty / -1 before the manifest). */
+  audioTracks?(): { tracks: AudioTrackInfo[]; current: number }
+  setAudioTrack?(id: number): void
   /** Stop playback and release the current source (the engine stays usable). */
   stop(): void
   destroy(): void

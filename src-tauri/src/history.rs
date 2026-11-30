@@ -24,10 +24,10 @@ pub struct SkipTimes {
 /// Built-in per-series defaults: slug -> (introEnd, outroSkip).
 pub const SERIES_SKIP: &[(&str, (i64, i64))] = &[("swallowed-star", (140, 180))];
 
-/// Extra built-in defaults (YouTube catalog), consulted after SERIES_SKIP; filled by ytcatalog.
+/// Extra built-in defaults (YouTube + 4hd catalogs), consulted after SERIES_SKIP; each catalog adds its own slugs.
 static EXTRA_SKIP: RwLock<Option<HashMap<String, (i64, i64)>>> = RwLock::new(None);
 pub fn set_extra_skip(m: HashMap<String, (i64, i64)>) {
-    *EXTRA_SKIP.write().unwrap() = Some(m);
+    EXTRA_SKIP.write().unwrap().get_or_insert_with(HashMap::new).extend(m);
 }
 fn default_skip(slug: &str) -> Option<(i64, i64)> {
     SERIES_SKIP

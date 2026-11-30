@@ -13,7 +13,7 @@ export interface SeriesCard {
   episodeRangeText: string
   /** true for entries from the YouTube catalog. */
   youtube?: boolean
-  /** History slug of a YouTube catalog entry (`yt-<key>`). */
+  /** History slug of a catalog entry (`yt-<key>` / `4hd-<key>`). */
   slug?: string
 }
 
@@ -55,7 +55,11 @@ export interface SeriesDetail {
   seasons: Season[]
   youtube: boolean
   channel: string
-  /** Default (introEnd, outroSkip) for YouTube catalog series. */
+  /** 4hd.me series (Western TV, Thai dub): episode `url` is the 4hd.me page, resolved by `video4hd`; playId = 0. */
+  fourhd?: boolean
+  /** 4hd only: the show page URL (history seriesUrl). */
+  sourceUrl?: string
+  /** Default (introEnd, outroSkip) for catalog series (YouTube / 4hd). */
   defaultSkip?: [number, number]
 }
 
@@ -156,7 +160,11 @@ export interface A7Api {
   series(id: number): Promise<SeriesDetail>
   search(q: string): Promise<SeriesCard[]>
   ytCatalog(): Promise<SeriesCard[]>
+  /** 4hd.me catalog cards (ids 2_000_000+, slug `4hd-<key>`, url = show page). */
+  hdCatalog(): Promise<SeriesCard[]>
   video(playId: number): Promise<VideoInfo>
+  /** 4hd episode by its 4hd.me page URL; the link is resolved fresh each call (token bound to the UA, ~3 h). */
+  video4hd(url: string): Promise<VideoInfo>
   /** YouTube episode: videoId -> embed page URL to load in a <webview>/iframe. */
   ytEmbed(videoId: string, start?: number): Promise<string>
   history: {

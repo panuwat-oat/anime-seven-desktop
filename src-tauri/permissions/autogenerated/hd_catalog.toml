@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hd-catalog"
+description = "Enables the hd_catalog command without any pre-configured scope."
+commands.allow = ["hd_catalog"]
+
+[[permission]]
+identifier = "deny-hd-catalog"
+description = "Denies the hd_catalog command without any pre-configured scope."
+commands.deny = ["hd_catalog"]

@@ -1,5 +1,5 @@
 import Hls from 'hls.js'
-import type { EngineSnapshot, LoadOptions, PlayerEngine } from './engine'
+import type { AudioTrackInfo, EngineSnapshot, LoadOptions, PlayerEngine } from './engine'
 
 export class HlsEngine implements PlayerEngine {
   readonly kind = 'hls' as const
@@ -110,6 +110,15 @@ export class HlsEngine implements PlayerEngine {
     }
     this.video.removeAttribute('src')
     this.video.load()
+  }
+
+  audioTracks(): { tracks: AudioTrackInfo[]; current: number } {
+    const h = this.hls
+    if (!h) return { tracks: [], current: -1 }
+    return { tracks: h.audioTracks.map((t) => ({ id: t.id, name: t.name, lang: t.lang ?? '' })), current: h.audioTrack }
+  }
+  setAudioTrack(id: number): void {
+    if (this.hls) this.hls.audioTrack = id
   }
 
   play(): void {

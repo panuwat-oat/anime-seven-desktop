@@ -9,6 +9,7 @@ use crate::net::Net;
 use crate::parsers::{SeriesCard, SeriesDetail};
 use crate::store::{HistoryStore, Settings, SettingsStore};
 use crate::videoproto;
+use crate::fourhd::HdCatalog;
 use crate::ytcatalog::YtCatalog;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -20,6 +21,7 @@ pub struct AppState {
     pub net: Arc<Net>,
     pub client: Arc<Client>,
     pub yt: Arc<YtCatalog>,
+    pub hd: Arc<HdCatalog>,
     pub store: Arc<HistoryStore>,
     pub settings: SettingsStore,
     pub gist: Arc<GistSync>,
@@ -94,6 +96,11 @@ pub async fn yt_catalog(st: S<'_>) -> Res<Vec<SeriesCard>> {
     Ok(st.yt.cards())
 }
 
+#[tauri::command]
+pub async fn hd_catalog(st: S<'_>) -> Res<Vec<SeriesCard>> {
+    Ok(st.hd.cards())
+}
+
 pub async fn video_info(client: &Client, play_id: i64) -> Res<VideoInfo> {
     let v = client.video_source(play_id).await?;
     Ok(VideoInfo {
@@ -106,6 +113,13 @@ pub async fn video_info(client: &Client, play_id: i64) -> Res<VideoInfo> {
 #[tauri::command]
 pub async fn video(st: S<'_>, play_id: i64) -> Res<VideoInfo> {
     video_info(&st.client, play_id).await
+}
+
+/// 4hd episode (by its 4hd.me page URL) -> a7v:// master playlist; resolved fresh on every call.
+#[tauri::command]
+pub async fn video_4hd(st: S<'_>, url: String) -> Res<VideoInfo> {
+    let m = st.client.fourhd_source(&url).await?;
+    Ok(VideoInfo { src: videoproto::to_proto_url(&m.url), poster: None, preview_vtt: None })
 }
 
 // ---------------------------------------------------------------- history

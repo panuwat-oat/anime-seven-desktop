@@ -3,7 +3,7 @@
 //! (port of player/PngStripDataSource.kt) and adds CORS headers.
 //!
 //! On Windows (WebView2) a custom scheme is served as `http://a7v.localhost/<upstream-host>/<path>?<query>`.
-use crate::net::Net;
+use crate::net::{Net, FOURHD_UA};
 use url::Url;
 
 pub const SCHEME: &str = "a7v";
@@ -43,7 +43,12 @@ pub fn is_segment_path(path: &str) -> bool {
 
 /// Only these hosts are ever proxied.
 pub fn is_allowed_host(host: &str) -> bool {
-    host == "animenani.com" || host.ends_with(".animenani.com")
+    host == "animenani.com" || host.ends_with(".animenani.com") || is_plasma_host(host)
+}
+
+/// 4hd HLS hosts (`*.plasmacdn.com`): plain TS segments, token bound to FOURHD_UA, Referer not needed.
+pub fn is_plasma_host(host: &str) -> bool {
+    host == "plasmacdn.com" || host.ends_with(".plasmacdn.com")
 }
 
 /// https://cat.animenani.com/o/x/a?y -> http://a7v.localhost/cat.animenani.com/o/x/a?y ; other hosts unchanged.
@@ -175,16 +180,18 @@ pub async fn handle(net: &Net, method: &str, path: &str, query: Option<&str>, ra
     }
     let Some(target) = from_proto_path(path, query) else { return fail(403, "forbidden") };
     let Ok(u) = Url::parse(&target) else { return fail(400, "bad url") };
-    let segment = is_segment_path(u.path());
+    let plasma = u.host_str().map(is_plasma_host).unwrap_or(false);
+    // anime-seven segments (/s/*.webp) carry a fake PNG header; plasmacdn segments are plain TS and go through as-is
+    let segment = !plasma && is_segment_path(u.path());
 
     let mut last_err = String::new();
     for attempt in 0..2 {
-        let mut rb = net
-            .client
-            .get(&target)
-            .header("User-Agent", net.ua())
-            .header("Referer", VIDEO_REFERER)
-            .header("Origin", VIDEO_ORIGIN);
+        let mut rb = net.client.get(&target);
+        rb = if plasma {
+            rb.header("User-Agent", FOURHD_UA)
+        } else {
+            rb.header("User-Agent", net.ua()).header("Referer", VIDEO_REFERER).header("Origin", VIDEO_ORIGIN)
+        };
         if let (Some(r), false) = (range, segment) {
             rb = rb.header("Range", r); // segments are stripped whole, never ranged
         }
@@ -311,6 +318,30 @@ mod tests {
         assert!(r.contains("URI=\"http://a7v.localhost/cat.animenani.com/k/1\",IV=0x1"), "{r}");
         assert!(r.contains("URI=\"http://a7v.localhost/cat.animenani.com/o/q/v/init.mp4\""));
         assert!(r.contains("\nhttps://evil.example/x.ts"), "foreign hosts untouched");
+    }
+
+    #[test]
+    fn plasmacdn_master_is_rewritten_incl_audio_uri_attrs() {
+        let master = String::from_utf8(fx("4hd-master.m3u8")).unwrap();
+        let base = "https://cstr3-gera.plasmacdn.com/hls2/03/00006/i9iao6svusff_,n,h,.urlset/master.m3u8?t=T&s=1&e=10800";
+        let r = rewrite_m3u8(&master, base);
+        assert!(!r.contains("https://"), "{r}");
+        // EXT-X-MEDIA audio renditions (Thai + English) keep every query parameter
+        assert!(r.contains("NAME=\"ภาษาไทย\",LANGUAGE=\"th\",AUTOSELECT=YES,DEFAULT=YES,CHANNELS=\"2\",URI=\"http://a7v.localhost/cstr3-gera.plasmacdn.com/hls2/03/00006/i9iao6svusff_n/index-a1.m3u8?t=mWPRlZjFNhLSTcDZIQTUDuNLQu96W68CilAFI2m6px4&s=1796024267&e=10800&f=34480&i=0.3&sp=0\""), "{r}");
+        assert!(r.contains("NAME=\"English\",LANGUAGE=\"en\"") && r.contains("index-a2.m3u8?t="));
+        // variant lines and I-frame URI attributes
+        assert!(r.contains("\nhttp://a7v.localhost/cstr3-gera.plasmacdn.com/hls2/03/00006/i9iao6svusff_h/index-v1-a2.m3u8?t="));
+        assert!(r.contains("#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=21021,RESOLUTION=640x360,CODECS=\"avc1.64001e\",URI=\"http://a7v.localhost/cstr3-gera.plasmacdn.com/"));
+        // and back
+        let u = Url::parse(&to_proto_url(base)).unwrap();
+        assert_eq!(from_proto_path(u.path(), u.query()).as_deref(), Some(base));
+    }
+
+    #[test]
+    fn plasmacdn_hosts_allowed_but_not_lookalikes() {
+        assert!(is_allowed_host("cstr3-gera.plasmacdn.com") && is_allowed_host("plasmacdn.com"));
+        assert!(!is_allowed_host("plasmacdn.com.evil.com") && !is_allowed_host("evilplasmacdn.com"));
+        assert!(is_plasma_host("a.plasmacdn.com") && !is_plasma_host("cat.animenani.com"));
     }
 
     #[test]

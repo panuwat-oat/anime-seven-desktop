@@ -5,6 +5,10 @@ use std::time::Duration;
 /// Fallback UA; replaced by the real WebView2 UA after a Cloudflare solve (cf_clearance is bound to the UA).
 const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0";
 
+/// User-Agent for everything 4hd: the resolver (token is minted for it) and the a7v proxy for plasmacdn.com
+/// (the token only works with the very same UA). Never replaced at runtime, unlike the Cloudflare-solved UA above.
+pub const FOURHD_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 pub struct Page {
     pub code: u16,
     pub body: String,
