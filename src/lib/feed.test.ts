@@ -27,7 +27,7 @@ const input = (over: Partial<FeedInput> = {}): FeedInput => ({
 
 describe('HOME_FILTERS', () => {
   it('has the five chips in order', () => {
-    expect(HOME_FILTERS.map((f) => f.label)).toEqual(['ทั้งหมด', 'ดูต่อ', 'พากย์ไทย', 'ซีรีส์ฝรั่ง', 'โหลดไว้'])
+    expect(HOME_FILTERS.map((f) => f.label)).toEqual(['ดูต่อ', 'ทั้งหมด', 'พากย์ไทย', 'ซีรีส์ฝรั่ง', 'โหลดไว้'])
   })
 })
 

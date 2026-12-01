@@ -13,8 +13,8 @@ import type { SeriesCard, SeriesDetail } from '../shared-types'
 export type HomeFilter = 'all' | 'continue' | 'dub' | 'series' | 'downloaded'
 
 export const HOME_FILTERS: { id: HomeFilter; label: string }[] = [
-  { id: 'all', label: 'ทั้งหมด' },
   { id: 'continue', label: 'ดูต่อ' },
+  { id: 'all', label: 'ทั้งหมด' },
   { id: 'dub', label: 'พากย์ไทย' },
   { id: 'series', label: 'ซีรีส์ฝรั่ง' },
   { id: 'downloaded', label: 'โหลดไว้' }

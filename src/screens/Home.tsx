@@ -18,7 +18,7 @@ import { Menu, type MenuItem } from '../components/Menu'
 import { SkipDialog } from '../components/SkipDialog'
 
 /** The chip survives going to a series page and back (this screen is re-created every time). */
-let lastFilter: HomeFilter = 'all'
+let lastFilter: HomeFilter = 'continue'
 
 /** "อัปเดตล่าสุดในเว็บ" is fetched once per few minutes, not on every visit to the home screen. */
 const WEB_TTL_MS = 5 * 60 * 1000
