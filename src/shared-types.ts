@@ -262,6 +262,8 @@ export interface A7Api {
     check(): Promise<void>
     install(): Promise<void>
     state(): Promise<UpdateState>
+    /** Version the last restart-and-update tried to install but the app did not change (null = fine). */
+    failed?(): Promise<string | null>
   }
   onUpdate(cb: (s: UpdateState) => void): () => void
   win: {

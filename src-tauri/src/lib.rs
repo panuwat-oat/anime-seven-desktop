@@ -164,7 +164,12 @@ pub fn run() {
                 settings: store::SettingsStore::new(dir.join("settings.json")),
                 gist: gist.clone(),
                 dl: dl.clone(),
-                update: Mutex::new(UpdateInner { state: UpdateState::Idle, pending: None, bytes: None }),
+                update: Mutex::new(UpdateInner {
+                    state: UpdateState::Idle,
+                    pending: None,
+                    bytes: None,
+                    failed: commands::update_marker_check(&handle),
+                }),
                 mini: Mutex::new(MiniState::default()),
             });
 
@@ -256,6 +261,7 @@ pub fn run() {
             commands::update_check,
             commands::update_install,
             commands::update_state,
+            commands::update_failed,
             commands::app_version,
             commands::win_pin,
             commands::win_fullscreen,

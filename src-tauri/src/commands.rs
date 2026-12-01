@@ -51,6 +51,30 @@ pub struct UpdateInner {
     pub pending: Option<Update>,
     /// Installer bytes downloaded in the background; install() runs them.
     pub bytes: Option<Vec<u8>>,
+    /// Version the last restart-and-update tried to install but the app is still older (see `update_marker_check`).
+    pub failed: Option<String>,
+}
+
+/// Written right before the installer runs; read (and removed) at the next start.
+fn update_marker(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("update-pending.json"))
+}
+
+/// At start-up: if the previous run launched the installer for version X but we are not X now,
+/// the update did not take. Returns that version so the UI can say so.
+pub fn update_marker_check(app: &AppHandle) -> Option<String> {
+    let path = update_marker(app)?;
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let to = v.get("to")?.as_str()?.to_string();
+    let now = app.package_info().version.to_string();
+    if to == now {
+        None
+    } else {
+        eprintln!("update to {to} did not take: still {now} (marker {raw})");
+        Some(to)
+    }
 }
 
 #[derive(Default)]
@@ -371,15 +395,33 @@ pub async fn update_install(app: AppHandle, st: S<'_>) -> Res<()> {
     let Some(u) = u else {
         return Err(A7Error::new(Kind::NotFound, "no update available"));
     };
+    let marker = update_marker(&app);
+    if let Some(m) = &marker {
+        let body = serde_json::json!({
+            "from": app.package_info().version.to_string(),
+            "to": u.version,
+            "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+        });
+        let _ = std::fs::write(m, body.to_string());
+    }
     let res = match bytes {
         // On Windows this launches the NSIS installer and exits the app; the installer restarts it.
         Some(b) => u.install(b),
         None => u.download_and_install(|_, _| {}, || {}).await,
     };
     if let Err(e) = res {
+        if let Some(m) = &marker {
+            let _ = std::fs::remove_file(m);
+        }
         set_update(&app, &st, UpdateState::Failed { message: e.to_string() });
     }
     Ok(())
+}
+
+/// Version a previous restart-and-update failed to install (null when the last update took).
+#[tauri::command]
+pub fn update_failed(st: S<'_>) -> Option<String> {
+    st.update.lock().unwrap().failed.clone()
 }
 
 #[tauri::command]

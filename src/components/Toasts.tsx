@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CloudOff, Download, Info, TriangleAlert, X } from 'lucide-react'
 import type { SyncState, UpdateState } from '../shared-types'
 import type { FlashOpts } from '../hooks/nav'
+import { updateToastMode } from '../lib/updateToast'
 
 /** The toast currently shown by `flash` (id changes with every new one so timers restart). */
 export interface FlashState extends FlashOpts {
@@ -36,9 +37,16 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
   const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(null)
   const [dismissedSyncErr, setDismissedSyncErr] = useState<string | null>(null)
 
+  // The previous restart-and-update did not change the app (installer failed or was stopped).
+  const [failed, setFailed] = useState<string | null>(null)
+  useEffect(() => {
+    window.a7.update.failed?.().then(setFailed).catch(() => undefined)
+  }, [])
+
   const updKey = update.kind === 'Ready' || update.kind === 'Available' ? `${update.kind}:${update.version}` : 'dl'
-  const showUpdate = (update.kind === 'Available' || update.kind === 'Ready' || update.kind === 'Downloading') &&
-    dismissedUpdate !== updKey
+  const mode = updateToastMode(update, failed)
+  const retrying = mode === 'retry'
+  const showUpdate = mode !== 'hidden' && dismissedUpdate !== updKey
   const syncErrKey = sync.kind === 'Error' ? sync.message : null
   const showSyncErr = sync.kind === 'Error' && dismissedSyncErr !== syncErrKey
 
@@ -79,9 +87,23 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
       )}</Presence>
       <Presence show={showUpdate}>{showUpdate && (
         <div className="toast" role="status">
-          <div className="ic"><Download size={20} /></div>
+          <div className={`ic${retrying ? ' err' : ''}`}>{retrying ? <TriangleAlert size={20} /> : <Download size={20} />}</div>
           <div className="tb-body">
-            {update.kind === 'Ready' ? (
+            {retrying && update.kind === 'Ready' ? (
+              <>
+                <h4>อัปเดตเป็น {failed} ไม่สำเร็จ</h4>
+                <p>แอปยังเป็นเวอร์ชันเดิม · กดลองอีกครั้ง ระหว่างติดตั้งอย่าเพิ่งเปิดแอป</p>
+                <div className="a">
+                  <button className="btn sm" onClick={() => window.a7.update.install()}>ลองอัปเดตอีกครั้ง</button>
+                  <button className="btn sm ghost" onClick={() => setDismissedUpdate(updKey)}>ไว้ทีหลัง</button>
+                </div>
+              </>
+            ) : retrying ? (
+              <>
+                <h4>อัปเดตเป็น {failed} ไม่สำเร็จ</h4>
+                <p>{update.kind === 'Downloading' ? `กำลังโหลดใหม่ ${Math.round(update.pct)}%` : 'กำลังเตรียมลองใหม่…'}</p>
+              </>
+            ) : update.kind === 'Ready' ? (
               <>
                 <h4>มีเวอร์ชันใหม่ {update.version}</h4>
                 <p>โหลดเสร็จแล้ว · กดรีสตาร์ตเพื่อติดตั้ง</p>

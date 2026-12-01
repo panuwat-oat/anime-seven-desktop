@@ -109,7 +109,8 @@ export const a7: A7Api & A7Extra = {
         }
       }
     },
-    state: () => call<UpdateState>('update_state')
+    state: () => call<UpdateState>('update_state'),
+    failed: () => call<string | null>('update_failed')
   },
   onUpdate: (cb) => on<UpdateState>('update', cb),
   win: {

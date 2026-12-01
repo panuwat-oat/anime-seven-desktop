@@ -35,6 +35,7 @@
     "allow-update-check",
     "allow-update-install",
     "allow-update-state",
+    "allow-update-failed",
     "allow-app-version",
     "allow-win-pin",
     "allow-win-fullscreen",

@@ -23,6 +23,7 @@ fn main() {
         "update_check",
         "update_install",
         "update_state",
+        "update_failed",
         "app_version",
         "win_pin",
         "win_fullscreen",
