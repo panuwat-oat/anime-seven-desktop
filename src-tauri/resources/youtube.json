@@ -284,6 +284,19 @@
      ]
     },
     {
+     "name": "ริวซุย",
+     "videos": [
+      {
+       "id": "ELUubH4HnR0",
+       "title": "ตอนพิเศษริวซุย Part A"
+      },
+      {
+       "id": "JMsi_Q2GiWA",
+       "title": "ตอนพิเศษริวซุย Part B"
+      }
+     ]
+    },
+    {
      "name": "ภาค 3",
      "videos": [
       {
@@ -457,19 +470,6 @@
         120
        ],
        "ed": 76
-      }
-     ]
-    },
-    {
-     "name": "ริวซุย",
-     "videos": [
-      {
-       "id": "ELUubH4HnR0",
-       "title": "ตอนพิเศษริวซุย Part A"
-      },
-      {
-       "id": "JMsi_Q2GiWA",
-       "title": "ตอนพิเศษริวซุย Part B"
       }
      ]
     },
