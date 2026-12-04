@@ -573,19 +573,34 @@ export function Player(props: PlayerProps) {
             <div className={'ptoast' + (ui.pill.action ? ' oppill' : '')} role="status" key={ui.pill.id}>
               <Scissors size={16} style={{ color: 'var(--op)' }} />
               <span>{ui.pill.text}</span>
-              {ui.pill.action && (
+              {ui.pill.action?.kind === 'skipIntro' && (
                 <button
-                  className={'btn sec' + (ui.pill.action.kind === 'keepIntro' ? ' fillbtn' : '')}
+                  className="btn sec"
                   onClick={() => {
-                    if (ui.pill?.action?.kind === 'skipIntro') hideNow()
+                    hideNow()
                     ctl?.onPillAction(ui.pill!)
                   }}
                 >
-                  {ui.pill.action.kind === 'keepIntro' && (
-                    <i className="fill" style={{ ['--d' as string]: `${INTRO_COUNTDOWN_S}s` }} />
-                  )}
                   <span className="lbl2">{ui.pill.action.label}</span>
                 </button>
+              )}
+              {ui.pill.action?.kind === 'keepIntro' && (
+                <>
+                  <button className="btn ghost" onClick={() => ctl?.onPillAction(ui.pill!)}>
+                    {ui.pill.action.label}
+                  </button>
+                  {/* skip right away; the fill shows the countdown to the automatic skip */}
+                  <button
+                    className="btn sec fillbtn"
+                    onClick={() => {
+                      hideNow()
+                      ctl?.triggerPillAction()
+                    }}
+                  >
+                    <i className="fill" style={{ ['--d' as string]: `${INTRO_COUNTDOWN_S}s` }} />
+                    <span className="lbl2">ข้ามเลย</span>
+                  </button>
+                </>
               )}
             </div>
           )}
