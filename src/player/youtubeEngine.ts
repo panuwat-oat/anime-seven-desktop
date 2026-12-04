@@ -8,6 +8,7 @@ interface YTPlayer {
   stopVideo(): void
   seekTo(s: number, allowSeekAhead: boolean): void
   setPlaybackRate(r: number): void
+  getPlaybackRate?(): number
   setVolume(v: number): void
   mute(): void
   unMute(): void
@@ -142,6 +143,8 @@ export class YouTubeEngine implements PlayerEngine {
     const d = P.getDuration() || 0
     const s = P.getPlayerState()
     this.ytState = s
+    // YouTube drops the rate back to 1x on loadVideoById (and ignores a rate set before the clip loads): re-apply ours
+    if ((s === 1 || s === 2) && P.getPlaybackRate && P.getPlaybackRate() !== this.rate) P.setPlaybackRate(this.rate)
     if (d > 0) this.dur = d
     this.loadedFrac = d > 0 ? P.getVideoLoadedFraction() || 0 : 0
     const now = performance.now()
