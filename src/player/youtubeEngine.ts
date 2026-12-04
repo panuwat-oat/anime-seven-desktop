@@ -221,7 +221,8 @@ export class YouTubeEngine implements PlayerEngine {
       buffering: this.prepared && !ready && !this.ended,
       ready: ready && !this.ad,
       ended: this.ended,
-      adShowing: this.ad
+      adShowing: this.ad,
+      rate: this.P?.getPlaybackRate?.() ?? 0
     }
   }
 

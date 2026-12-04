@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stepRate, formatRate, formatRemaining, formatTime, neighbourEp, seekSegments, splitTitle } from './format'
+import { rateMatches, stepRate, formatRate, formatRemaining, formatTime, neighbourEp, seekSegments, splitTitle } from './format'
 import { cueAt, parseThumbVtt } from './vtt'
 
 describe('format', () => {
@@ -75,5 +75,14 @@ describe('stepRate', () => {
   it('uses the nearest listed rate for odd values', () => {
     expect(stepRate(1.1, 1)).toBe(1.25)
     expect(stepRate(1.1, -1)).toBe(0.75)
+  })
+})
+
+describe('rateMatches', () => {
+  it('ignores float noise only', () => {
+    expect(rateMatches(1.5, 1.5)).toBe(true)
+    expect(rateMatches(1.4999, 1.5)).toBe(true)
+    expect(rateMatches(1, 1.5)).toBe(false)
+    expect(rateMatches(1.25, 1.5)).toBe(false)
   })
 })

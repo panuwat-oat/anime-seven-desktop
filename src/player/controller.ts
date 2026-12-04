@@ -4,9 +4,9 @@
  */
 import type { ReactNode } from 'react'
 import { SkipController } from './skip'
-import type { AudioTrackInfo, PlayerEngine } from './engine'
+import type { AudioTrackInfo, EngineSnapshot, PlayerEngine } from './engine'
 import { QUALITY_AUTO, bufferHintText, shouldShowBufferHint, type QualityLevel } from './quality'
-import { neighbourEp, splitTitle, formatTime } from './format'
+import { neighbourEp, splitTitle, formatTime, formatRate, rateMatches } from './format'
 import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
 import { videoIdOf } from './youtubeEngine'
 import { saveEpThumb } from '../lib/thumbs'
@@ -130,6 +130,8 @@ export const UP_NEXT_MS = 10000
 export const INTRO_COUNTDOWN_S = 5
 const SAVE_EVERY_MS = 5000
 const TICK_MS = 250
+/** How often the speed watchdog compares the engine's real rate with the chosen one. */
+const RATE_CHECK_MS = 10_000
 
 export const INITIAL_UI: UiState = {
   phase: 'loading', loadStep: 0, startLabel: '', errorText: '', ep: 0, epLabel: '', seriesTitle: '', subtitle: '',
@@ -143,6 +145,8 @@ export class PlayerController {
   private listeners = new Set<() => void>()
   private skip = new SkipController(0, 0, 0, 0)
   private tickTimer: number | undefined
+  private lastRateCheckAt = 0
+  private rateMisses = 0
   private upNextTimer: number | undefined
   private pillTimer: number | undefined
   private introTimer: number | undefined
@@ -384,6 +388,31 @@ export class PlayerController {
     return cueAt(this.cues, t)
   }
 
+  /**
+   * Speed watchdog: the engine's real rate drifted from the chosen one (YouTube resets to 1x on its own)
+   * -> re-apply; still wrong at the next check -> reload the episode at this spot. True = reloading.
+   */
+  private checkRate(snap: EngineSnapshot): boolean {
+    const want = this.state.rate
+    const actual = snap.rate ?? 0
+    if (snap.adShowing || actual <= 0) return false
+    if (rateMatches(actual, want)) {
+      this.rateMisses = 0
+      return false
+    }
+    this.rateMisses++
+    console.warn(`[a7rate] rate ${actual} != ${want} (miss ${this.rateMisses})`)
+    if (this.rateMisses >= 2) {
+      this.rateMisses = 0
+      this.saveProgress()
+      void this.load(this.state.ep)
+      return true
+    }
+    this.engine.setRate(want)
+    this.showPill(`ความเร็วตกเป็น ${formatRate(actual)} → ตั้งกลับเป็น ${formatRate(want)}`, undefined, 3000)
+    return false
+  }
+
   private fail(text: string): void {
     this.set({ phase: 'error', errorText: text, playing: false, buffering: false, upNext: null })
   }
@@ -464,6 +493,10 @@ export class PlayerController {
       this.startCountdown()
     }
     const now = performance.now()
+    if (snap.playing && now - this.lastRateCheckAt >= RATE_CHECK_MS) {
+      this.lastRateCheckAt = now
+      if (this.checkRate(snap)) return
+    }
     if (now - this.lastSaveAt >= SAVE_EVERY_MS) {
       this.lastSaveAt = now
       this.saveProgress()

@@ -12,6 +12,11 @@ export function formatRemaining(pos: number, dur: number): string {
 }
 
 /** "1.5×", "1×", "1.25×". */
+/** Engine rate equals the chosen one (float noise ignored). */
+export function rateMatches(actual: number, want: number): boolean {
+  return Math.abs(actual - want) < 0.01
+}
+
 export function formatRate(rate: number): string {
   const r = Math.round(rate * 100) / 100
   return `${Number.isInteger(r) ? r : String(r)}×`

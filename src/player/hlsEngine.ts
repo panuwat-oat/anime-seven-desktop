@@ -208,7 +208,8 @@ export class HlsEngine implements PlayerEngine {
       buffering: this.waiting && !v.paused,
       ready: this.loadedData && v.readyState >= 2,
       ended: v.ended,
-      adShowing: false
+      adShowing: false,
+      rate: v.playbackRate
     }
   }
 

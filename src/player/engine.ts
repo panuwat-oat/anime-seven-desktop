@@ -14,6 +14,8 @@ export interface EngineSnapshot {
   ended: boolean
   /** YouTube only: its own ad seems to be running. */
   adShowing: boolean
+  /** Rate the engine is really playing at (0/absent = unknown); read by the controller's speed watchdog. */
+  rate?: number
 }
 
 export interface LoadOptions {
