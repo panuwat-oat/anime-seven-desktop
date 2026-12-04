@@ -203,6 +203,8 @@ pub fn run() {
                 .theme(Some(Theme::Dark))
                 .decorations(true)
                 .additional_browser_args(&browser_args())
+                // lock the YouTube embed to its sharpest quality (its own pick follows player size/bandwidth)
+                .initialization_script_for_all_frames(include_str!("yt_quality.js"))
                 .build()?;
 
             // media keys (best effort: another app may own them)
