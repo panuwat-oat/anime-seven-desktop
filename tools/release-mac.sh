@@ -1,48 +1,59 @@
 #!/usr/bin/env bash
-# Build the signed macOS (Apple Silicon) app + updater bundle and add "darwin-aarch64" to the release's latest.json.
-# Usage: tools/release-mac.sh <version> ["notes"]
-# Version must already be in tauri.conf.json (release.ps1 bumps it). Windows half of latest.json is kept:
-# taken from release/latest.json if present, else downloaded from GitHub release v<version>.
+# Release from a Mac (Apple Silicon): bump the version, build the macOS app AND the Windows NSIS installer
+# (cross-compiled with cargo-xwin), write latest.json with darwin-aarch64 + windows-x86_64, print the gh command.
+# Usage: tools/release-mac.sh <version> "<notes>"
+# One-time setup: brew install makensis llvm lld; rustup target add x86_64-pc-windows-msvc; cargo install --locked cargo-xwin
+# Keys: ~/.tauri-keys/anime-seven.key (updater, never commit).
 set -euo pipefail
-VER="${1:?usage: tools/release-mac.sh <version> [notes]}"
-NOTES="${2:-}"
+[ $# -eq 2 ] || { echo "usage: $0 <version> \"<notes>\"" >&2; exit 2; }
+VER=$1
+NOTES=$2
 cd "$(dirname "$0")/.."
 REPO=panuwat-oat/anime-seven-desktop
-
-CONF_VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
-[ "$CONF_VER" = "$VER" ] || { echo "tauri.conf.json is $CONF_VER, not $VER (bump first)"; exit 1; }
+DL="https://github.com/$REPO/releases/download/v$VER"
 
 KEY="$HOME/.tauri-keys/anime-seven.key"
-[ -f "$KEY" ] || { echo "updater key missing: $KEY"; exit 1; }
+[ -f "$KEY" ] || { echo "updater key missing: $KEY" >&2; exit 1; }
 export TAURI_SIGNING_PRIVATE_KEY="$(cat "$KEY")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
-export PATH="$(brew --prefix rustup)/bin:$PATH"
+export PATH="/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
+# makensis aborts with std::bad_alloc when no locale is set
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 XWIN_ACCEPT_LICENSE=1
+
+# bump tauri.conf.json, package.json, Cargo.toml (first version line)
+VER="$VER" node -e '
+const fs = require("fs"), v = process.env.VER
+const sub = (f, re, to) => { const s = fs.readFileSync(f, "utf8"), t = s.replace(re, to); if (s === t && !s.includes(v)) throw new Error("no version in " + f); fs.writeFileSync(f, t) }
+sub("src-tauri/tauri.conf.json", /"version":\s*"[^"]+"/, `"version": "${v}"`)
+sub("package.json", /^(\s*"version":\s*)"[^"]+"/m, `$1"${v}"`)
+sub("src-tauri/Cargo.toml", /^version\s*=\s*"[^"]+"/m, `version = "${v}"`)'
 
 npx tauri build --bundles app,dmg
+npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc
 
-B=src-tauri/target/release/bundle
-TGZ="$B/macos/Anime Seven.app.tar.gz"
-DMG=$(ls "$B"/dmg/*_"${VER}"_aarch64.dmg)
-[ -f "$TGZ" ] && [ -f "$TGZ.sig" ] || { echo "updater bundle not built: $TGZ(.sig)"; exit 1; }
+MAC=src-tauri/target/release/bundle
+WIN=src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis
+TGZ="$MAC/macos/Anime Seven.app.tar.gz"
+DMG="$MAC/dmg/Anime Seven_${VER}_aarch64.dmg"
+EXE="$WIN/Anime Seven_${VER}_x64-setup.exe"
+for f in "$TGZ" "$TGZ.sig" "$DMG" "$EXE" "$EXE.sig"; do [ -f "$f" ] || { echo "missing: $f" >&2; exit 1; }; done
 
-mkdir -p release
+rm -rf release && mkdir release
+cp "$EXE" "release/AnimeSeven-Setup-$VER.exe"
 cp "$TGZ" "release/AnimeSeven-$VER-mac-arm64.app.tar.gz"
 cp "$DMG" "release/AnimeSeven-$VER-mac-arm64.dmg"
-[ -f release/latest.json ] && [ "$(node -p "require('./release/latest.json').version")" = "$VER" ] \
-  || gh release download "v$VER" -R "$REPO" -p latest.json -D release --clobber 2>/dev/null \
-  || echo "{\"version\":\"$VER\",\"notes\":\"\",\"pub_date\":\"$(date -u +%FT%TZ)\",\"platforms\":{}}" > release/latest.json
 
-SIG="$(cat "$TGZ.sig")" VER="$VER" NOTES="$NOTES" node -e '
-const fs = require("fs"), f = "release/latest.json", j = JSON.parse(fs.readFileSync(f, "utf8"))
-if (j.version !== process.env.VER) throw new Error("latest.json is " + j.version)
-if (process.env.NOTES) j.notes = process.env.NOTES
-j.platforms["darwin-aarch64"] = {
-  signature: process.env.SIG.trim(),
-  url: `https://github.com/panuwat-oat/anime-seven-desktop/releases/download/v${process.env.VER}/AnimeSeven-${process.env.VER}-mac-arm64.app.tar.gz`,
+VER="$VER" NOTES="$NOTES" DL="$DL" WSIG="$(cat "$EXE.sig")" MSIG="$(cat "$TGZ.sig")" node -e '
+const e = process.env
+const j = {
+  version: e.VER, notes: e.NOTES, pub_date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+  platforms: {
+    "windows-x86_64": { signature: e.WSIG.trim(), url: `${e.DL}/AnimeSeven-Setup-${e.VER}.exe` },
+    "darwin-aarch64": { signature: e.MSIG.trim(), url: `${e.DL}/AnimeSeven-${e.VER}-mac-arm64.app.tar.gz` },
+  },
 }
-fs.writeFileSync(f, JSON.stringify(j, null, 2))
-console.log("platforms:", Object.keys(j.platforms).join(", "))'
+require("fs").writeFileSync("release/latest.json", JSON.stringify(j, null, 2))'
 
 echo
-echo "Built release/AnimeSeven-$VER-mac-arm64.{dmg,app.tar.gz} and updated release/latest.json"
-echo "Upload (release v$VER must exist; --clobber replaces latest.json):"
-echo "gh release upload v$VER release/AnimeSeven-$VER-mac-arm64.dmg release/AnimeSeven-$VER-mac-arm64.app.tar.gz release/latest.json -R $REPO --clobber"
+ls -la release
+echo "Commit the version bump (tauri.conf.json, package.json, Cargo.toml, Cargo.lock), push, then:"
+echo "gh release create v$VER release/* -R $REPO --title v$VER --notes-file <notes.txt>"
