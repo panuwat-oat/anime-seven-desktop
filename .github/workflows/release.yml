@@ -72,9 +72,14 @@ jobs:
         shell: bash
       - name: Build
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RAW_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        run: npx tauri build ${{ matrix.args }}
+        run: |
+          # keep base64 characters only: a secret piped from Windows PowerShell 5.1 carries a BOM and CRLF
+          TAURI_SIGNING_PRIVATE_KEY=$(printf '%s' "$RAW_KEY" | tr -cd 'A-Za-z0-9+/=')
+          echo "::add-mask::$TAURI_SIGNING_PRIVATE_KEY"
+          export TAURI_SIGNING_PRIVATE_KEY
+          npx tauri build ${{ matrix.args }}
         shell: bash
       - name: Collect
         shell: bash
