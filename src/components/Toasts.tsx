@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CloudOff, Download, Info, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { CheckCheck, CloudOff, Download, Info, Sparkles, TriangleAlert, X } from 'lucide-react'
 import type { SyncState, UpdateState } from '../shared-types'
 import type { FlashOpts } from '../hooks/nav'
 import { updateToastMode } from '../lib/updateToast'
@@ -74,7 +74,7 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash, newEp
       )}</Presence>
       <Presence show={!!flash}>{flash && (
         <div className="toast" role="status" key={flash.id}>
-          <div className={`ic${flash.tone === 'info' ? '' : ' err'}`}>{flash.tone === 'info' ? <Info size={20} /> : <TriangleAlert size={20} />}</div>
+          <div className={`ic${flash.tone === 'info' ? '' : flash.tone === 'ok' ? ' ok' : ' err'}`}>{flash.tone === 'info' ? <Info size={20} /> : flash.tone === 'ok' ? <CheckCheck size={20} /> : <TriangleAlert size={20} />}</div>
           <div className="tb-body">
             <h4>{flash.title ?? 'เล่นไม่ได้'}</h4>
             <p>{flash.msg}</p>

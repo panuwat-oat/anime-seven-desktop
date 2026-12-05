@@ -176,7 +176,7 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
     const name = item.title || view.title
     flash('ดูได้ในหัวข้อ "ดูจบแล้ว" ท้ายรายการ', {
       title: `ย้าย ${name} ไปดูจบแล้ว`,
-      tone: 'info',
+      tone: 'ok',
       ms: 4000,
       action: { label: 'เลิกทำ', run: () => void window.a7.history.progress(entry.slug, { finished: false }) }
     })
