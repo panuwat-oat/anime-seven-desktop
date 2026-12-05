@@ -199,6 +199,17 @@ pub fn update_record(h: &History, slug: &str, patch: &Map<String, Value>, now: i
     for (k, v) in patch {
         base.insert(k.clone(), v.clone());
     }
+    // A save that changes nothing must not get a fresh `updated`, or it would win the merge over newer progress elsewhere.
+    if let Some(o) = old.filter(|o| !is_deleted(o)) {
+        let strip = |m: &Map<String, Value>| {
+            let mut m = m.clone();
+            m.remove("updated");
+            m
+        };
+        if strip(o) == strip(&base) {
+            return h.clone();
+        }
+    }
     base.insert("updated".into(), Value::from(now));
     let mut out = h.clone();
     out.insert(slug.to_string(), Value::Object(base));
@@ -281,6 +292,16 @@ mod tests {
         let cleared = update_record(&fin, "a", j(r#"{"ep":4,"finished":false}"#).as_object().unwrap(), 30);
         assert_eq!(cleared.get("a").unwrap()["finished"], Value::Bool(false));
         assert_eq!(merge_hist(&fin, &cleared).get("a").unwrap()["finished"], Value::Bool(false));
+    }
+
+    #[test]
+    fn unchanged_update_keeps_updated() {
+        let base = h(r#"{"a":{"ep":3,"pos":10,"watched":[1],"updated":10}}"#);
+        let p = j(r#"{"ep":3,"pos":10}"#);
+        let same = update_record(&base, "a", p.as_object().unwrap(), 20);
+        assert_eq!(same, base);
+        let moved = update_record(&base, "a", j(r#"{"pos":11}"#).as_object().unwrap(), 30);
+        assert_eq!(moved["a"]["updated"], Value::from(30));
     }
 
     // ---- merge.test.js cases ----
