@@ -259,6 +259,7 @@ mod tests {
         let mut p = Map::new();
         p.insert("ep".into(), json!(1));
         s.update("a", &p, false);
+        p.insert("ep".into(), json!(2)); // a real change: same-millisecond calls would otherwise be a no-op
         s.update("a", &p, true);
         s.mark_watched("a", 5);
         s.mark_watched("a", 5); // no change -> no event
