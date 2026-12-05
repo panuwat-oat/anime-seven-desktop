@@ -201,10 +201,24 @@ pub fn parse_episode_page(html: &str) -> Option<EpisodePage> {
     Some(EpisodePage { nonce, post_id, servers })
 }
 
-/// Dub servers first (label contains พากย์), the others after them, page order inside each group.
-pub fn server_order(servers: &[Server]) -> Vec<Server> {
-    let (dub, rest): (Vec<_>, Vec<_>) = servers.iter().cloned().partition(|s| s.label.contains("พากย์"));
-    dub.into_iter().chain(rest).collect()
+/// The server whose label is `preferred` first (when given and present), then the dub servers (label contains
+/// พากย์), then the others; page order inside each group.
+pub fn server_order(servers: &[Server], preferred: Option<&str>) -> Vec<Server> {
+    let want = |s: &Server| preferred.is_some_and(|p| s.label == p);
+    let (pref, others): (Vec<_>, Vec<_>) = servers.iter().cloned().partition(|s| want(s));
+    let (dub, rest): (Vec<_>, Vec<_>) = others.into_iter().partition(|s| s.label.contains("พากย์"));
+    pref.into_iter().chain(dub).chain(rest).collect()
+}
+
+/// Labels of every server of the page, deduped, dub first (the order of the language menu).
+pub fn audio_labels(servers: &[Server]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for s in server_order(servers, None) {
+        if !out.contains(&s.label) {
+            out.push(s.label);
+        }
+    }
+    out
 }
 
 /// `get.php` fragment `<iframe src="https://main.24playerhd.com/index_th.php?id=<ID>&backup=0">` -> (id, backup).
@@ -393,6 +407,8 @@ pub struct Resolved {
     pub url: String,
     /// Label of the server used: `พากย์ไทย` / `ซับไทย`.
     pub audio: String,
+    /// Labels of all servers the episode page offers (dub first); the language menu shows with 2 or more.
+    pub audios: Vec<String>,
 }
 
 /// One server -> master URL, verified to have at least one variant.
@@ -427,17 +443,18 @@ async fn resolve_server(net: &Net, episode_url: &str, page: &EpisodePage, s: &Se
     Ok(master)
 }
 
-/// Episode page URL -> master playlist URL (https, not yet rewritten to a7v) + the server label. Dub first, then the
-/// other servers; any failure ends in [`NOT_FOUND_MSG`]. Never cached.
-pub async fn resolve(net: &Net, episode_url: &str) -> Res<Resolved> {
+/// Episode page URL -> master playlist URL (https, not yet rewritten to a7v) + the server label. The `preferred` server
+/// first, then the dub, then the others; any failure ends in [`NOT_FOUND_MSG`]. Never cached.
+pub async fn resolve(net: &Net, episode_url: &str, preferred: Option<&str>) -> Res<Resolved> {
     if !is_episode_url(episode_url) {
         return Err(nf());
     }
     let html = get_text(net, episode_url, None).await?;
     let page = parse_episode_page(&html).ok_or_else(nf)?;
-    for s in server_order(&page.servers) {
+    let audios = audio_labels(&page.servers);
+    for s in server_order(&page.servers, preferred) {
         if let Ok(url) = resolve_server(net, episode_url, &page, &s).await {
-            return Ok(Resolved { url, audio: s.label });
+            return Ok(Resolved { url, audio: s.label, audios });
         }
     }
     Err(nf())
@@ -604,11 +621,26 @@ mod tests {
     #[test]
     fn dub_server_first_then_the_rest() {
         let s = |n: &str, l: &str| Server { num: n.into(), episode: "0".into(), label: l.into() };
-        let order = server_order(&[s("1", "ซับไทย"), s("2", "พากย์ไทย"), s("3", "ซับไทย")]);
+        let order = server_order(&[s("1", "ซับไทย"), s("2", "พากย์ไทย"), s("3", "ซับไทย")], None);
         assert_eq!(order.iter().map(|x| x.num.as_str()).collect::<Vec<_>>(), vec!["2", "1", "3"]);
         // no dub at all: page order
-        let order = server_order(&[s("1", "ซับไทย"), s("2", "ซับไทย")]);
+        let order = server_order(&[s("1", "ซับไทย"), s("2", "ซับไทย")], None);
         assert_eq!(order.iter().map(|x| x.num.as_str()).collect::<Vec<_>>(), vec!["1", "2"]);
+    }
+
+    #[test]
+    fn preferred_server_goes_first_then_dub_then_the_rest() {
+        let s = |n: &str, l: &str| Server { num: n.into(), episode: "0".into(), label: l.into() };
+        let all = [s("1", "พากย์ไทย"), s("2", "ซับไทย"), s("3", "พากย์ไทย 2")];
+        let nums = |o: Vec<Server>| o.iter().map(|x| x.num.clone()).collect::<Vec<_>>();
+        assert_eq!(nums(server_order(&all, Some("ซับไทย"))), vec!["2", "1", "3"]);
+        assert_eq!(nums(server_order(&all, Some("พากย์ไทย"))), vec!["1", "3", "2"]);
+        // a label the episode does not have: silently the default order
+        assert_eq!(nums(server_order(&all, Some("พากย์อังกฤษ"))), vec!["1", "3", "2"]);
+        assert_eq!(nums(server_order(&all, None)), vec!["1", "3", "2"]);
+        // menu labels: dub first, deduped
+        assert_eq!(audio_labels(&[s("1", "ซับไทย"), s("2", "พากย์ไทย"), s("3", "ซับไทย")]), vec!["พากย์ไทย", "ซับไทย"]);
+        assert_eq!(audio_labels(&[s("1", "พากย์ไทย")]), vec!["พากย์ไทย"]);
     }
 
     #[test]
@@ -717,7 +749,7 @@ mod tests {
         assert!(d.episodes.len() >= 8, "episodes={}", d.episodes.len());
         let ep2 = &d.episodes[1];
         assert_eq!(ep2.url, "https://www.123-hdr.com/visionquest-ep-2");
-        let r = resolve(&net, &ep2.url).await.expect("resolve");
+        let r = resolve(&net, &ep2.url, None).await.expect("resolve");
         println!("master: {} (audio {})", r.url, r.audio);
         assert_eq!(r.audio, "พากย์ไทย");
 

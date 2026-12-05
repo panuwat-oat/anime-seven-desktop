@@ -81,6 +81,8 @@ export interface VideoInfo {
   previewVtt?: string
   /** 123-HD only: label of the server in use (`พากย์ไทย` / `ซับไทย`). */
   audio?: string
+  /** 123-HD only: labels of every server of the episode (dub first); the dub/sub chip shows with 2+. */
+  audios?: string[]
 }
 
 export type ErrorKind = 'NotFound' | 'Blocked' | 'Network' | 'Parse'
@@ -270,7 +272,7 @@ export interface A7Api {
   /** 4hd episode by its 4hd.me page URL; the link is resolved fresh each call (token bound to the UA, ~3 h). */
   video4hd(url: string): Promise<VideoInfo>
   /** 123-HD episode by its 123-hdr.com page URL; resolved fresh each call. `audio` = the server label used. Fails with "หาลิงก์ตัวเล่นจาก 123-HD ไม่เจอ (เว็บอาจเปลี่ยน)". */
-  videoHdr(url: string): Promise<VideoInfo>
+  videoHdr(url: string, preferred?: string): Promise<VideoInfo>
   /** FairyAnime catalog cards (ids 3_000_000+, slug `fa-<key>`, url = first watch page). */
   fairyCatalog(): Promise<SeriesCard[]>
   /** FairyAnime episode by its watch-page URL; resolved fresh each call. Fails with "ไฟล์วิดีโอตอนนี้หายจากต้นทางแล้ว" when the file is gone. */

@@ -27,15 +27,16 @@ class HlsLike implements PlayerEngine {
   destroy() {}
 }
 
-function makeA7(resolve?: (url: string) => Promise<VideoInfo>) {
-  const calls = { videoHdr: [] as string[], video4hd: [] as string[], video: [] as number[], progress: [] as Record<string, unknown>[] }
+function makeA7(resolve?: (url: string, preferred?: string) => Promise<VideoInfo>) {
+  const calls = { videoHdr: [] as string[], preferred: [] as (string | undefined)[], video4hd: [] as string[], video: [] as number[], progress: [] as Record<string, unknown>[] }
   const hist: History = {}
   const a7 = {
     video: vi.fn(async (id: number) => { calls.video.push(id); return { src: `a7v://m/${id}` } }),
     video4hd: vi.fn(async (url: string) => { calls.video4hd.push(url); return { src: 'http://a7v.localhost/x/master.m3u8' } }),
-    videoHdr: vi.fn(async (url: string) => {
+    videoHdr: vi.fn(async (url: string, preferred?: string) => {
       calls.videoHdr.push(url)
-      if (resolve) return resolve(url)
+      calls.preferred.push(preferred)
+      if (resolve) return resolve(url, preferred)
       return { src: 'http://a7v.localhost/main.24playerhd.com/newplaylist/abc/abc.m3u8', audio: 'พากย์ไทย' }
     }),
     history: {
@@ -117,6 +118,64 @@ describe('PlayerController — 123-HD source', () => {
     const s = c.getSnapshot()
     expect(s.phase).toBe('error')
     expect(s.errorText).toContain(NOT_FOUND)
+    c.destroy()
+  })
+})
+
+describe('PlayerController — 123-HD dub / sub switch', () => {
+  const both = ['พากย์ไทย', 'ซับไทย']
+  const resolver = async (_u: string, pref?: string): Promise<VideoInfo> => ({
+    src: `http://a7v.localhost/x/${pref ?? 'dub'}.m3u8`,
+    audio: pref && both.includes(pref) ? pref : 'พากย์ไทย',
+    audios: both
+  })
+  beforeEach(() => {
+    vi.useFakeTimers()
+    ;(globalThis as unknown as { window: unknown }).window = globalThis
+    const mem = new Map<string, string>()
+    ;(globalThis as unknown as { localStorage: unknown }).localStorage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, v)
+    }
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('exposes the servers, switches at the same spot, remembers the choice for the next episode', async () => {
+    const { a7, calls } = makeA7(resolver)
+    const eng = new HlsLike()
+    const c = new PlayerController(a7, eng, props())
+    void c.start()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(calls.preferred[0]).toBeUndefined()
+    expect(c.getSnapshot().hdrAudios).toEqual(both)
+    expect(c.getSnapshot().hdrAudio).toBe('พากย์ไทย')
+
+    eng.snap = { ...eng.snap, pos: 612 }
+    c.setHdrAudio('ซับไทย')
+    expect(c.getSnapshot().phase).toBe('loading')
+    await vi.advanceTimersByTimeAsync(600)
+    const s = c.getSnapshot()
+    expect(calls.preferred[1]).toBe('ซับไทย')
+    expect(eng.loads[1].src).toContain('ซับไทย')
+    expect(eng.loads[1].startSec).toBe(612)
+    expect(s.hdrAudio).toBe('ซับไทย')
+    expect(s.subtitle).toBe('ตอน 1 · 123-HD · ซับไทย')
+
+    c.switchTo(2)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(calls.preferred[2]).toBe('ซับไทย')
+    c.destroy()
+  })
+
+  it('ignores the current server and unknown labels', async () => {
+    const { a7, calls } = makeA7(resolver)
+    const c = new PlayerController(a7, new HlsLike(), props())
+    void c.start()
+    await vi.advanceTimersByTimeAsync(400)
+    c.setHdrAudio('พากย์ไทย')
+    c.setHdrAudio('อื่นๆ')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(calls.videoHdr).toHaveLength(1)
     c.destroy()
   })
 })

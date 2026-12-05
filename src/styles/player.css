@@ -93,6 +93,9 @@ html,body,#root{margin:0;height:100%;background:#000}
 .a7p .menu.qmenu { min-width: 210px; }
 .a7p .menu.qmenu button { display: flex; align-items: center; justify-content: space-between; gap: 16px; white-space: nowrap; }
 .a7p .menu.qmenu button small { font-size: 11px; color: var(--text-3); }
+.a7p .menu.qmenu button .lg { display: inline-flex; align-items: center; gap: 8px; }
+.a7p .menu.qmenu button .lg i { width: 14px; height: 14px; }
+.a7p .menu.qmenu button.on .lg { color: var(--accent); }
 .a7p .menu button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 
 /* control row when the video is narrower than the window (watch page): icon-only OP/ED chips, volume slider on hover */

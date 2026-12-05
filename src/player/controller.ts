@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react'
 import { SkipController } from './skip'
 import type { AudioTrackInfo, EngineSnapshot, PlayerEngine } from './engine'
+import { getHdrPref, setHdrPref } from './hdrLang'
 import { QUALITY_AUTO, bufferHintText, shouldShowBufferHint, type QualityLevel } from './quality'
 import { neighbourEp, splitTitle, formatTime, formatRate, rateMatches } from './format'
 import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
@@ -100,6 +101,9 @@ export interface UiState {
   qualityLevels: QualityLevel[]
   qualitySel: number
   qualityCur: number
+  /** 123-HD only: labels of the servers of this episode (dub first; the dub/sub chip shows with 2+) + the one playing. */
+  hdrAudios: string[]
+  hdrAudio: string
   /** "Loading 1080p… pick 360p" notice while buffering on a fixed quality. */
   bufferHint: string | null
   rate: number
@@ -140,7 +144,7 @@ const RATE_CHECK_MS = 10_000
 export const INITIAL_UI: UiState = {
   phase: 'loading', loadStep: 0, startLabel: '', errorText: '', ep: 0, epLabel: '', seriesTitle: '', subtitle: '',
   prevEp: null, nextEp: null, playing: false, buffering: false, pos: 0, dur: 0, buffered: 0, adShowing: false,
-  audioTracks: [], audioTrack: -1, qualityLevels: [], qualitySel: QUALITY_AUTO, qualityCur: -1, bufferHint: null, rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, theater: false, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
+  audioTracks: [], audioTrack: -1, qualityLevels: [], qualitySel: QUALITY_AUTO, qualityCur: -1, hdrAudios: [], hdrAudio: '', bufferHint: null, rate: 1, volume: 1, muted: false, autoNext: true, panelOpen: true, theater: false, introStart: 0, introEnd: 0, outroSkip: 0, pill: null,
   osd: null, upNext: null, poster: null, hasPreview: false, watched: [], curRec: null, prefetchedEp: null
 }
 
@@ -167,6 +171,8 @@ export class PlayerController {
     if (typeof document === 'undefined' || document.visibilityState === 'hidden') this.tracker.flush()
   }
   private firstLoad = true
+  /** One-shot: start the next load here (dub/sub switch keeps the spot, even past 90 %). */
+  private resumeOverride: number | null = null
   private destroyed = false
   /** Language the user picked in the audio menu; re-applied to the next episode's stream. */
   private audioLang: string | null = null
@@ -300,7 +306,7 @@ export class PlayerController {
     this.set({
       phase: 'loading', loadStep: 0, ep, errorText: '', pill: null, pos: 0, dur: 0, buffered: 0, playing: false,
       buffering: false, startLabel: '', adShowing: false, poster: null, hasPreview: false, audioTracks: [], audioTrack: -1,
-      qualityLevels: [], qualitySel: QUALITY_AUTO, qualityCur: -1, bufferHint: null
+      qualityLevels: [], qualitySel: QUALITY_AUTO, qualityCur: -1, hdrAudios: [], hdrAudio: '', bufferHint: null
     })
     this.bufferingSince = null
     this.bufferHintShown = false
@@ -323,6 +329,10 @@ export class PlayerController {
       let resume = sameEp && !prev?.done ? prev?.pos ?? 0 : 0
       if (this.firstLoad) resume = this.props.startPos > 0 ? this.props.startPos : resume
       this.firstLoad = false
+      if (this.resumeOverride != null) {
+        resume = this.resumeOverride
+        this.resumeOverride = null
+      }
 
       // a compilation is one long clip: nothing to auto-skip
       const base: SkipTimes = episode.compilation ? { introEnd: 0, outroSkip: 0 } : { ...this.baseSkip }
@@ -383,10 +393,14 @@ export class PlayerController {
             // never prefetched or cached: the link is bound to the User-Agent and expires
             info = await this.a7.video4hd(episode.url)
           } else if (hr) {
-            // never prefetched or cached: resolved fresh; the server used (dub first) is named in the subtitle
-            info = await this.a7.videoHdr(episode.url)
+            // never prefetched or cached: resolved fresh; the series' remembered server first (default dub), the
+            // one used is named in the subtitle. A server the episode lacks falls back silently (done in Rust).
+            info = await this.a7.videoHdr(episode.url, getHdrPref(this.slug))
             if (info.audio && alive()) {
-              this.set({ subtitle: [labeled ? episode.label : th, this.props.subtitle ?? '', info.audio].filter(Boolean).join(' · ') })
+              this.set({
+                subtitle: [labeled ? episode.label : th, this.props.subtitle ?? '', info.audio].filter(Boolean).join(' · '),
+                hdrAudios: info.audios ?? [], hdrAudio: info.audio
+              })
             }
           } else {
             info = (await this.takePrefetch(ep)) ?? (await this.a7.video(episode.playId))
@@ -759,6 +773,16 @@ export class PlayerController {
     this.engine.setQuality?.(index)
     this.bufferingSince = null
     this.set({ qualitySel: index, bufferHint: null })
+  }
+
+  /** 123-HD: switch to another server (dub / sub): remember it for the series, reload the stream, same spot. */
+  setHdrAudio(label: string): void {
+    if (!this.props.hdr || label === this.state.hdrAudio || !this.state.hdrAudios.includes(label)) return
+    const at = this.engine.snapshot().pos
+    setHdrPref(this.slug, label)
+    this.saveProgress()
+    this.resumeOverride = at > 0 ? at : null
+    void this.load(this.state.ep)
   }
 
   setAudioTrack(id: number): void {

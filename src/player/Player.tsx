@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  ArrowLeft, Gauge, Hd, Languages, List, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Pin, PinOff, Play, RotateCcw,
+  ArrowLeft, Check, Gauge, Hd, Languages, List, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Pin, PinOff, Play, RotateCcw,
   RotateCw, Scissors, SkipForward, Undo2, Volume1, Volume2, VolumeX, X
 } from 'lucide-react'
 import { PlayerController, INITIAL_UI, INTRO_COUNTDOWN_S, type PlayerProps } from './controller'
@@ -9,6 +9,7 @@ import { YouTubeEngine } from './youtubeEngine'
 import { EpisodeColumn, ErrorView, LoadingView, NextCard, ShortcutsDialog, Timeline } from './parts'
 import { WatchInfo } from './WatchInfo'
 import { episodeColumnVisible, watchLayout, COMPACT_W } from './layout'
+import { hasHdrLangChoice, hdrLangOptions } from './hdrLang'
 import { hasQualityChoice, qualityButtonLabel, qualityOptions } from './quality'
 import { theaterTransition } from '../lib/motion'
 import { PLAYBACK_RATES, formatRate, formatTime, stepRate } from './format'
@@ -40,6 +41,7 @@ export function Player(props: PlayerProps) {
   const [rateMenu, setRateMenu] = useState(false)
   const [audioMenu, setAudioMenu] = useState(false)
   const [qualityMenu, setQualityMenu] = useState(false)
+  const [langMenu, setLangMenu] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [fsHint, setFsHint] = useState(false)
   const [overBar, setOverBar] = useState(false)
@@ -236,6 +238,7 @@ export function Player(props: PlayerProps) {
           else if (rateMenu) setRateMenu(false)
           else if (audioMenu) setAudioMenu(false)
           else if (qualityMenu) setQualityMenu(false)
+          else if (langMenu) setLangMenu(false)
           else if (fs) void toggleFs(false)
           else handled = false
           break
@@ -250,7 +253,7 @@ export function Player(props: PlayerProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [ctl, fs, shortcuts, rateMenu, audioMenu, qualityMenu, pageMode, toggleFs, toggleMini, poke, hideNow])
+  }, [ctl, fs, shortcuts, rateMenu, audioMenu, qualityMenu, langMenu, pageMode, toggleFs, toggleMini, poke, hideNow])
 
   // ---- global media keys (work while the app is in the background)
   useEffect(() => {
@@ -264,16 +267,17 @@ export function Player(props: PlayerProps) {
 
   // close the speed menu on outside click
   useEffect(() => {
-    if (!rateMenu && !audioMenu && !qualityMenu) return
+    if (!rateMenu && !audioMenu && !qualityMenu && !langMenu) return
     const close = (e: MouseEvent) => {
       const inside = (e.target as HTMLElement).closest<HTMLElement>('.rate-wrap')?.dataset.menu
       if (inside !== 'rate') setRateMenu(false)
       if (inside !== 'audio') setAudioMenu(false)
       if (inside !== 'quality') setQualityMenu(false)
+      if (inside !== 'lang') setLangMenu(false)
     }
     window.addEventListener('mousedown', close)
     return () => window.removeEventListener('mousedown', close)
-  }, [rateMenu, audioMenu, qualityMenu])
+  }, [rateMenu, audioMenu, qualityMenu, langMenu])
 
   // single click = play/pause, double click = fullscreen (single click delayed so a double does not toggle twice)
   const onSurfaceClick = () => {
@@ -296,7 +300,7 @@ export function Player(props: PlayerProps) {
     if (b && e.detail > 0) window.setTimeout(() => b.blur(), 0)
   }
 
-  const hideControls = !active && ui.playing && !rateMenu && !audioMenu && !qualityMenu && !dragging && !shortcuts && !ui.upNext && !overBar
+  const hideControls = !active && ui.playing && !rateMenu && !audioMenu && !qualityMenu && !langMenu && !dragging && !shortcuts && !ui.upNext && !overBar
   const ready = ui.phase === 'ready'
   const ad = ui.adShowing
   const title = ui.seriesTitle || props.title
@@ -419,6 +423,7 @@ export function Player(props: PlayerProps) {
                           onClick={() => {
                             setRateMenu(false)
                             setAudioMenu(false)
+                            setLangMenu(false)
                             setQualityMenu((v) => !v)
                           }}
                         >
@@ -445,6 +450,44 @@ export function Player(props: PlayerProps) {
                         )}
                       </div>
                     )}
+                    {hasHdrLangChoice(props.hdr, ui.hdrAudios) && (
+                      <div className="rate-wrap" data-menu="lang">
+                        <button
+                          className="chip"
+                          aria-haspopup="menu"
+                          aria-expanded={langMenu}
+                          aria-label="พากย์ / ซับ"
+                          title="พากย์ / ซับ"
+                          onClick={() => {
+                            setRateMenu(false)
+                            setAudioMenu(false)
+                            setQualityMenu(false)
+                            setLangMenu((v) => !v)
+                          }}
+                        >
+                          <Languages size={14} />{ui.hdrAudio}
+                        </button>
+                        {langMenu && (
+                          <div className="menu qmenu" role="menu" aria-label="พากย์ / ซับ">
+                            {hdrLangOptions(ui.hdrAudios, ui.hdrAudio).map((o) => (
+                              <button
+                                key={o.label}
+                                role="menuitemradio"
+                                aria-checked={o.selected}
+                                className={o.selected ? 'on' : ''}
+                                onClick={() => {
+                                  ctl?.setHdrAudio(o.label)
+                                  setLangMenu(false)
+                                }}
+                              >
+                                <span className="lg">{o.selected ? <Check size={14} /> : <i />}{o.label}</span>
+                                {o.note && <small>{o.note}</small>}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {ui.audioTracks.length > 1 && (
                       <div className="rate-wrap" data-menu="audio">
                         <button
@@ -456,6 +499,7 @@ export function Player(props: PlayerProps) {
                           onClick={() => {
                             setRateMenu(false)
                             setQualityMenu(false)
+                            setLangMenu(false)
                             setAudioMenu((v) => !v)
                           }}
                         >
@@ -489,6 +533,7 @@ export function Player(props: PlayerProps) {
                         onClick={() => {
                           setAudioMenu(false)
                           setQualityMenu(false)
+                          setLangMenu(false)
                           setRateMenu((v) => !v)
                         }}
                       >

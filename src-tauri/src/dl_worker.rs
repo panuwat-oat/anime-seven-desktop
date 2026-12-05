@@ -743,7 +743,7 @@ impl DlManager {
             if !crate::hdr::is_episode_url(&e.url) {
                 return Err(FetchErr::Gone);
             }
-            return self.client.hdr_source(&e.url).await.map(|m| m.url).map_err(from_a7);
+            return self.client.hdr_source(&e.url, None).await.map(|m| m.url).map_err(from_a7);
         }
         if e.play_id <= 0 {
             return Err(FetchErr::Gone);

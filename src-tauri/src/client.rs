@@ -103,8 +103,9 @@ impl Client {
     }
 
     /// 123-HD episode page -> master playlist + the audio server used (resolved fresh each call).
-    pub async fn hdr_source(&self, episode_url: &str) -> Res<hdr::Resolved> {
-        hdr::resolve(&self.net, episode_url).await
+    /// `preferred` = the server label to try first (`พากย์ไทย` / `ซับไทย`); None = dub first.
+    pub async fn hdr_source(&self, episode_url: &str, preferred: Option<&str>) -> Res<hdr::Resolved> {
+        hdr::resolve(&self.net, episode_url, preferred).await
     }
 
     /// FairyAnime watch page -> HLS master playlist URL (always resolved fresh).
