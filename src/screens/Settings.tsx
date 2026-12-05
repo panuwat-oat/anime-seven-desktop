@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  ChevronRight, Clapperboard, Cloud, CloudOff, Gauge, Keyboard, Link2Off, PictureInPicture2, RefreshCw, SkipForward, TriangleAlert, Check
+  ChartColumn, ChevronRight, Clapperboard, Cloud, CloudOff, Gauge, Keyboard, Link2Off, PictureInPicture2, RefreshCw, SkipForward, Trash2, TriangleAlert, Check
 } from 'lucide-react'
 import { useAppData } from '../hooks/appData'
 import { hhmm, liveCount } from '../lib/format'
@@ -16,10 +16,25 @@ export function SettingsScreen() {
   const [connect, setConnect] = useState(false)
   const [keys, setKeys] = useState(false)
   const [confirmOff, setConfirmOff] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [collect, setCollect] = useState(true)
   const [rateMenu, setRateMenu] = useState<{ x: number; y: number } | null>(null)
   const rateBtn = useRef<HTMLButtonElement>(null)
   const count = liveCount(history)
   const version = window.a7.appVersion()
+
+  // stats log: the "เก็บสถิติการดู" switch is the latest `config` event (default on)
+  useEffect(() => {
+    let live = true
+    window.a7.events?.info().then((i) => live && setCollect(i.collect)).catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
+  const changeCollect = (on: boolean) => {
+    setCollect(on)
+    void window.a7.events?.append({ type: 'config', collect: on }).catch(() => undefined)
+  }
 
   return (
     <div className="set">
@@ -118,6 +133,18 @@ export function SettingsScreen() {
         </div>
       </div>
 
+      <div className="grp">
+        <h4>ข้อมูลของฉัน</h4>
+        <div className="box">
+          <Item icon={<ChartColumn size={20} />} title="เก็บสถิติการดู" sub="เวลาดู แนว พฤติกรรม คำค้นหา · ซิงก์กับเครื่องอื่นผ่าน gist · เก็บแค่ในบัญชีของคุณ">
+            <Switch on={collect} label="เก็บสถิติการดู" onChange={changeCollect} />
+          </Item>
+          <Item icon={<Trash2 size={20} />} title="ลบสถิติทั้งหมด" sub="ประวัติการดูยังอยู่ ลบแค่สถิติ (ทุกเครื่องที่ซิงก์)">
+            <button className="btn sm danger" onClick={() => setConfirmClear(true)}>ลบสถิติ</button>
+          </Item>
+        </div>
+      </div>
+
       {connect && <ConnectDialog onClose={() => setConnect(false)} />}
       {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
       {confirmOff && (
@@ -133,6 +160,23 @@ export function SettingsScreen() {
               }}
             >
               ยกเลิกการเชื่อม
+            </button>
+          </div>
+        </Dialog>
+      )}
+      {confirmClear && (
+        <Dialog title="ลบสถิติทั้งหมด?" onClose={() => setConfirmClear(false)} width={460} labelledBy="clear-title">
+          <p className="sub-h lh">ประวัติการดูยังอยู่ ลบแค่สถิติ ทุกเครื่องที่ซิงก์</p>
+          <div className="dlg-acts">
+            <button className="btn ghost" onClick={() => setConfirmClear(false)} data-autofocus>ยกเลิก</button>
+            <button
+              className="btn danger-fill"
+              onClick={() => {
+                setConfirmClear(false)
+                void window.a7.events?.clear().catch(() => undefined)
+              }}
+            >
+              ลบ
             </button>
           </div>
         </Dialog>

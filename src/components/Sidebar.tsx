@@ -1,8 +1,8 @@
-import { Download, House, SlidersHorizontal } from 'lucide-react'
+import { ChartColumn, Download, House, SlidersHorizontal } from 'lucide-react'
 import type { SyncState, UpdateState } from '../shared-types'
 import type { View } from '../hooks/nav'
 
-/** Narrow icon rail: home, downloads (with the running percent), settings (with the "something new" dot). */
+/** Narrow icon rail: home, downloads (with the running percent), stats, settings (with the "something new" dot). */
 export function Sidebar({ view, sync, update, dlPercent, onGo }: {
   view: View
   sync: SyncState
@@ -24,6 +24,10 @@ export function Sidebar({ view, sync, update, dlPercent, onGo }: {
         <Download size={22} />
         <span>ที่โหลดไว้</span>
         {dlPercent !== null && <span className="pct" aria-label={`กำลังโหลด ${dlPercent} เปอร์เซ็นต์`}>{dlPercent}%</span>}
+      </button>
+      <button className={`nav-a${view.kind === 'stats' ? ' act' : ''}`} aria-current={view.kind === 'stats' ? 'page' : undefined} onClick={() => onGo({ kind: 'stats' })}>
+        <ChartColumn size={22} />
+        <span>สถิติ</span>
       </button>
       <button className={`nav-a${view.kind === 'settings' ? ' act' : ''}`} aria-current={view.kind === 'settings' ? 'page' : undefined} onClick={() => onGo({ kind: 'settings' })}>
         <SlidersHorizontal size={22} />

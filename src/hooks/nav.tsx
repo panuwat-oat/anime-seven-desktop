@@ -14,6 +14,7 @@ export type View =
   | { kind: 'search' }
   | { kind: 'settings' }
   | { kind: 'downloads' }
+  | { kind: 'stats' }
 
 /** Options of a toast raised through `flash` (default: red "เล่นไม่ได้" for 5 s). */
 export interface FlashOpts {

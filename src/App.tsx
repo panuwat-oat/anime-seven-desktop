@@ -17,6 +17,7 @@ import { SeriesScreen } from './screens/Series'
 import { SearchScreen } from './screens/Search'
 import { SettingsScreen } from './screens/Settings'
 import { DownloadsScreen } from './screens/Downloads'
+import { StatsScreen } from './screens/Stats'
 import { PlayerPlaceholder } from './screens/PlayerPlaceholder'
 
 export interface AppProps {
@@ -218,6 +219,7 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
             {view.kind === 'search' && <SearchScreen />}
             {view.kind === 'settings' && <SettingsScreen />}
             {view.kind === 'downloads' && <DownloadsScreen flash={flash} />}
+            {view.kind === 'stats' && <StatsScreen flash={flash} />}
           </div>
         </main>
       </div>
