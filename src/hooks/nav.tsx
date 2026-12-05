@@ -18,7 +18,7 @@ export type View =
 /** Options of a toast raised through `flash` (default: red "เล่นไม่ได้" for 5 s). */
 export interface FlashOpts {
   title?: string
-  tone?: 'err' | 'info'
+  tone?: 'err' | 'info' | 'ok'
   action?: { label: string; run: () => void }
   ms?: number
 }

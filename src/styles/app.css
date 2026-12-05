@@ -133,6 +133,7 @@ h1,h2,h3,h4{font-weight:inherit}
 .toast{pointer-events:auto;width:360px;background:var(--surface-3);border:1px solid var(--line-strong);border-radius:14px;padding:14px 12px 14px 16px;display:flex;gap:12px;box-shadow:0 14px 40px rgba(0,0,0,.6);align-items:flex-start}
 .toast .ic{width:36px;height:36px;border-radius:18px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none}
 .toast .ic.err{background:rgba(239,68,68,.16);color:var(--err)}
+.toast .ic.ok{background:rgba(34,197,94,.16);color:var(--finished)}
 .toast .tb-body{flex:1;min-width:0}
 .toast h4{font-size:14px;font-weight:600;line-height:1.5}
 .toast p{font-size:12.5px;color:var(--text-2)}
