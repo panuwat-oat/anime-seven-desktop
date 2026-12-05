@@ -21,6 +21,14 @@ export function useStatsData(history: History): StatsData {
   const asked = useRef(new Set<string>())
   const historyRef = useRef(history)
   historyRef.current = history
+  // not tied to one effect run: a re-run (StrictMode, events reloaded after sync) must not drop a lookup in flight
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const reload = useCallback(async () => {
     const ev = window.a7.events
@@ -66,16 +74,12 @@ export function useStatsData(history: History): StatsData {
       if (q) items.push({ slug, q })
     }
     if (!items.length) return
-    let live = true
     setFetching(true)
     window.a7.genres
       .fetch(items)
-      .then((r) => live && setCache((c) => ({ ...c, ...r })))
-      .catch(() => undefined)
-      .finally(() => live && setFetching(false))
-    return () => {
-      live = false
-    }
+      .then((r) => mounted.current && setCache((c) => ({ ...c, ...r })))
+      .catch(() => items.forEach((it) => asked.current.delete(it.slug))) // retry on the next load
+      .finally(() => mounted.current && setFetching(false))
   }, [events])
 
   // a title AniList does not know (cached miss) is "unknown", not "no genres"

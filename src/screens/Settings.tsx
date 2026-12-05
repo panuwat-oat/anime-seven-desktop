@@ -140,7 +140,7 @@ export function SettingsScreen() {
             <Switch on={collect} label="เก็บสถิติการดู" onChange={changeCollect} />
           </Item>
           <Item icon={<Trash2 size={20} />} title="ลบสถิติทั้งหมด" sub="ประวัติการดูยังอยู่ ลบแค่สถิติ (ทุกเครื่องที่ซิงก์)">
-            <button className="btn sm danger" onClick={() => setConfirmClear(true)}>ลบสถิติ</button>
+            <button className="btn sm ghost danger" onClick={() => setConfirmClear(true)}>ลบสถิติ</button>
           </Item>
         </div>
       </div>

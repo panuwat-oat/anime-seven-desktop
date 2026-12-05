@@ -28,7 +28,7 @@ const TOD = [
 ] as const
 const GRAIN: Record<StatsRange, { title: string; prev: string }> = {
   '7d': { title: 'เวลาดูรายวัน', prev: 'สัปดาห์ก่อน' },
-  '30d': { title: 'เวลาดูรายสัปดาห์', prev: '30 วันก่อน' },
+  '30d': { title: 'เวลาดูรายสัปดาห์', prev: 'ช่วง 30 วันก่อน' },
   all: { title: 'เวลาดูรายเดือน', prev: '' }
 }
 const tz = () => -new Date().getTimezoneOffset()
