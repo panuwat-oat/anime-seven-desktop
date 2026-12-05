@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-video-fairy"
+description = "Enables the video_fairy command without any pre-configured scope."
+commands.allow = ["video_fairy"]
+
+[[permission]]
+identifier = "deny-video-fairy"
+description = "Denies the video_fairy command without any pre-configured scope."
+commands.deny = ["video_fairy"]

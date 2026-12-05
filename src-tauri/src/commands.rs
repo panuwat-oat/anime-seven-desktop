@@ -103,6 +103,9 @@ pub struct VideoInfo {
     pub poster: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_vtt: Option<String>,
+    /// 123-HD only: label of the server in use (`พากย์ไทย` / `ซับไทย`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio: Option<String>,
 }
 
 type S<'a> = State<'a, AppState>;
@@ -131,7 +134,10 @@ pub async fn yt_catalog(st: S<'_>) -> Res<Vec<SeriesCard>> {
 
 #[tauri::command]
 pub async fn hd_catalog(st: S<'_>) -> Res<Vec<SeriesCard>> {
-    Ok(st.hd.cards())
+    // the Western row: 4hd + 123-HD
+    let mut cards = st.hd.cards();
+    cards.extend(st.client.hdr.cards());
+    Ok(cards)
 }
 
 #[tauri::command]
@@ -145,6 +151,7 @@ pub async fn video_info(client: &Client, play_id: i64) -> Res<VideoInfo> {
         src: videoproto::to_proto_url(&v.manifest_url),
         poster: v.poster_url.as_deref().map(videoproto::to_proto_url),
         preview_vtt: v.preview_vtt_url.as_deref().map(videoproto::to_proto_url),
+        audio: None,
     })
 }
 
@@ -157,14 +164,21 @@ pub async fn video(st: S<'_>, play_id: i64) -> Res<VideoInfo> {
 #[tauri::command]
 pub async fn video_4hd(st: S<'_>, url: String) -> Res<VideoInfo> {
     let m = st.client.fourhd_source(&url).await?;
-    Ok(VideoInfo { src: videoproto::to_proto_url(&m.url), poster: None, preview_vtt: None })
+    Ok(VideoInfo { src: videoproto::to_proto_url(&m.url), poster: None, preview_vtt: None, audio: None })
 }
 
 /// FairyAnime episode (by its fairyanime.net watch URL) -> a7v:// master playlist; resolved fresh on every call.
 #[tauri::command]
 pub async fn video_fairy(st: S<'_>, url: String) -> Res<VideoInfo> {
     let m = st.client.fairy_source(&url).await?;
-    Ok(VideoInfo { src: videoproto::to_proto_url(&m), poster: None, preview_vtt: None })
+    Ok(VideoInfo { src: videoproto::to_proto_url(&m), poster: None, preview_vtt: None, audio: None })
+}
+
+/// 123-HD episode (by its 123-hdr.com page URL) -> a7v:// master playlist + the server label; resolved fresh on every call.
+#[tauri::command]
+pub async fn video_hdr(st: S<'_>, url: String) -> Res<VideoInfo> {
+    let m = st.client.hdr_source(&url).await?;
+    Ok(VideoInfo { src: videoproto::to_proto_url(&m.url), poster: None, preview_vtt: None, audio: Some(m.audio) })
 }
 
 // ---------------------------------------------------------------- history

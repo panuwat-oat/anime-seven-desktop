@@ -8,7 +8,7 @@ export const MB = 1024 * 1024
 export const GB = 1024 * MB
 /** ~1080p, 20 min. */
 export const EST_BYTES_PER_EP = 350 * MB
-/** 4hd episodes are ~45 min series episodes. */
+/** 4hd / 123-HD episodes are ~45 min series episodes. */
 export const EST_BYTES_PER_EP_4HD = 800 * MB
 
 export const UNDO_MS = 5000
@@ -161,11 +161,11 @@ export function ctxActions(st: DlStatus | undefined, downloadable: boolean): Ctx
 
 // ------------------------------------------------------------------ budget
 
-/** Average real size of the finished downloads of `slug`, else 800 MB for 4hd, else 350 MB. */
+/** Average real size of the finished downloads of `slug`, else 800 MB for 4hd / 123-HD, else 350 MB. */
 export function perEpEstimate(slug: string, all: DlMap): number {
   const done = Object.entries(all).filter(([k, v]) => v.state === 'done' && v.bytes > 0 && parseDlKey(k)?.slug === slug)
   if (done.length > 0) return Math.floor(done.reduce((s, [, v]) => s + v.bytes, 0) / done.length)
-  return slug.startsWith('4hd-') ? EST_BYTES_PER_EP_4HD : EST_BYTES_PER_EP
+  return slug.startsWith('4hd-') || slug.startsWith('hdr-') ? EST_BYTES_PER_EP_4HD : EST_BYTES_PER_EP
 }
 
 /** Bytes manual downloads hold: finished by real size, unfinished at the estimate (or what is written), failed = 0. */

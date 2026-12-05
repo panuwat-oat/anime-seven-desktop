@@ -31,12 +31,12 @@ export function searchRow(card: SeriesCard, entry: Entry | undefined): SearchRow
 
 /** `anime-seven · ซับไทย · ยังไม่จบ · 250 ตอน · ดูแล้ว 244` under the title of the series info card. */
 export function seriesMeta(d: SeriesDetail, watchedCount: number): string {
-  const thai = d.youtube || d.fairy || d.fourhd
+  const thai = d.youtube || d.fairy || d.fourhd || d.hdr
   const lang = thai || d.dub ? 'พากย์ไทย' : d.sub ? 'ซับไทย' : ''
   const parts = [sourceLabel(d.slug, d), lang]
   if (d.youtube) parts.push(`${d.seasons.length} ภาค`)
   else if (d.fourhd) parts.push(`${d.seasons.length} ซีซั่น`)
-  else if (!d.fairy) parts.push(d.finished ? 'จบแล้ว' : 'ยังไม่จบ')
+  else if (!d.fairy && !d.hdr) parts.push(d.finished ? 'จบแล้ว' : 'ยังไม่จบ')
   if (d.episodes.length > 0) parts.push(`${d.episodes.length} ตอน`)
   if (watchedCount > 0) parts.push(`ดูแล้ว ${watchedCount}`)
   return parts.filter(Boolean).join(' · ')

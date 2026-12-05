@@ -42,6 +42,9 @@ describe('seriesMeta', () => {
   it('4hd', () => {
     expect(seriesMeta(d({ slug: '4hd-x', fourhd: true, seasons: [{}] as never, episodes: [] }), 0)).toBe('4hd.me · พากย์ไทย · 1 ซีซั่น')
   })
+  it('123-HD', () => {
+    expect(seriesMeta(d({ slug: 'hdr-x', hdr: true, seasons: [], episodes: Array.from({ length: 8 }, (_, i) => ({ ep: i + 1 })) as never }), 2)).toBe('123-HD · พากย์ไทย · 8 ตอน · ดูแล้ว 2')
+  })
 })
 
 describe('stepRow', () => {

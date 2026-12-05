@@ -5,6 +5,7 @@ use crate::net::Net;
 use crate::parsers::{self as P, SeriesCard, SeriesDetail, VideoSource, BASE};
 use crate::fairy::{self, FairyCatalog};
 use crate::fourhd::{self, HdCatalog};
+use crate::hdr::{self, HdrCatalog};
 use crate::ytcatalog::{self, YtCatalog};
 use std::sync::{Arc, RwLock};
 
@@ -12,13 +13,14 @@ pub struct Client {
     pub net: Arc<Net>,
     pub yt: Arc<YtCatalog>,
     pub hd: Arc<HdCatalog>,
+    pub hdr: Arc<HdrCatalog>,
     pub fa: Arc<FairyCatalog>,
     cf: RwLock<Option<CfFn>>,
 }
 
 impl Client {
-    pub fn new(net: Arc<Net>, yt: Arc<YtCatalog>, hd: Arc<HdCatalog>, fa: Arc<FairyCatalog>) -> Arc<Client> {
-        Arc::new(Client { net, yt, hd, fa, cf: RwLock::new(None) })
+    pub fn new(net: Arc<Net>, yt: Arc<YtCatalog>, hd: Arc<HdCatalog>, hdr: Arc<HdrCatalog>, fa: Arc<FairyCatalog>) -> Arc<Client> {
+        Arc::new(Client { net, yt, hd, hdr, fa, cf: RwLock::new(None) })
     }
 
     pub fn set_cf(&self, f: CfFn) {
@@ -72,6 +74,9 @@ impl Client {
         if fourhd::is_4hd(id) {
             return self.hd.series(&self.net, id).await;
         }
+        if hdr::is_hdr(id) {
+            return self.hdr.series(&self.net, id).await;
+        }
         if fairy::is_fairy(id) {
             return self.fa.detail(id).ok_or_else(|| A7Error::new(Kind::NotFound, format!("no FairyAnime series {id}")));
         }
@@ -95,6 +100,11 @@ impl Client {
     /// 4hd episode page -> master.m3u8 (always resolved fresh: the token is bound to the UA and expires in ~3 h).
     pub async fn fourhd_source(&self, episode_url: &str) -> Res<fourhd::Master> {
         fourhd::resolve(&self.net, episode_url).await
+    }
+
+    /// 123-HD episode page -> master playlist + the audio server used (resolved fresh each call).
+    pub async fn hdr_source(&self, episode_url: &str) -> Res<hdr::Resolved> {
+        hdr::resolve(&self.net, episode_url).await
     }
 
     /// FairyAnime watch page -> HLS master playlist URL (always resolved fresh).

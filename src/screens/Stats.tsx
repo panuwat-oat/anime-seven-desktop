@@ -295,6 +295,7 @@ function rangeLabel(s: Stats, range: StatsRange, now: number): string {
 
 function srcLabel(slug: string): string {
   if (slug.startsWith('4hd-')) return ' · 4hd.me'
+  if (slug.startsWith('hdr-')) return ' · 123-HD'
   if (slug.startsWith('fa-')) return ' · FairyAnime'
   if (slug.startsWith('yt-')) return ' · YouTube'
   return ''

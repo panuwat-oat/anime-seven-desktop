@@ -11,7 +11,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
-/// Ids 3_000_000+ (YouTube 1_000_000.., 4hd 2_000_000..3_000_000).
+/// Ids 3_000_000..4_000_000 (YouTube 1_000_000.., 4hd 2_000_000.., 123-HD 4_000_000..).
 pub const BASE_ID: i64 = 3_000_000;
 pub const REMOTE: &str = "https://raw.githubusercontent.com/panuwat-oat/anime-seven-app/HEAD/catalog/fairy.json";
 pub const BUNDLED: &str = include_str!("../resources/fairy.json");
@@ -23,7 +23,7 @@ const STREAMING: &str = "https://streaming.tonytonychopper.com";
 pub const GONE_MSG: &str = "ไฟล์วิดีโอตอนนี้หายจากต้นทางแล้ว";
 
 pub fn is_fairy(id: i64) -> bool {
-    id >= BASE_ID
+    (BASE_ID..crate::hdr::BASE_ID).contains(&id)
 }
 
 pub fn watch_url(w: &str) -> String {
@@ -98,6 +98,7 @@ pub fn parse(text: &str) -> Res<Vec<SeriesDetail>> {
                 channel: String::new(),
                 fourhd: false,
                 fairy: true,
+                hdr: false,
                 source_url: None,
                 default_skip: None,
             }
@@ -267,7 +268,8 @@ mod tests {
 
     #[test]
     fn ids_do_not_overlap_other_sources() {
-        assert!(is_fairy(BASE_ID) && !is_fairy(crate::fourhd::BASE_ID));
+        assert!(is_fairy(BASE_ID) && !is_fairy(crate::fourhd::BASE_ID) && !is_fairy(crate::hdr::BASE_ID));
+        assert!(is_fairy(crate::hdr::BASE_ID - 1) && crate::hdr::is_hdr(crate::hdr::BASE_ID) && !crate::hdr::is_hdr(BASE_ID));
         assert!(crate::fourhd::is_4hd(crate::fourhd::BASE_ID) && !crate::fourhd::is_4hd(BASE_ID));
         assert!(crate::ytcatalog::is_yt(1_000_000) && !crate::ytcatalog::is_yt(crate::fourhd::BASE_ID));
     }

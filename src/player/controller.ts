@@ -42,7 +42,9 @@ export interface PlayerProps {
   fourHd?: boolean
   /** FairyAnime series: episodes are resolved by watch-page URL (`a7.videoFairy`), hls engine, no prefetch. */
   fairy?: boolean
-  /** History `seriesUrl` for catalog series that are not on anime-seven (the 4hd.me show page). */
+  /** 123-hdr.com series / movie: episodes are resolved by page URL (`a7.videoHdr`), hls engine, no prefetch; the server label (พากย์ไทย / ซับไทย) is appended to the subtitle. */
+  hdr?: boolean
+  /** History `seriesUrl` for catalog series that are not on anime-seven (the 4hd.me / 123-hdr.com show page). */
   seriesUrl?: string
   /** Force the compact mini layout (also used automatically for small containers). */
   mini?: boolean
@@ -333,11 +335,12 @@ export class PlayerController {
       const yt = !!this.props.youtube
       const hd = !!this.props.fourHd
       const fa = !!this.props.fairy
-      // catalog series (YouTube / 4hd) show the full title + the episode label instead of the EN/TH title split
-      const labeled = yt || hd || fa
+      const hr = !!this.props.hdr
+      // catalog series (YouTube / 4hd / 123-HD) show the full title + the episode label instead of the EN/TH title split
+      const labeled = yt || hd || fa || hr
       this.writeProgress(ep, {
         title: this.props.title,
-        seriesUrl: hd ? this.props.seriesUrl : yt || fa ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
+        seriesUrl: hd || hr ? this.props.seriesUrl : yt || fa ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
         pos: Math.floor(resume),
         dur: sameEp ? prev?.dur ?? 0 : 0,
         done: false,
@@ -379,6 +382,12 @@ export class PlayerController {
           } else if (hd) {
             // never prefetched or cached: the link is bound to the User-Agent and expires
             info = await this.a7.video4hd(episode.url)
+          } else if (hr) {
+            // never prefetched or cached: resolved fresh; the server used (dub first) is named in the subtitle
+            info = await this.a7.videoHdr(episode.url)
+            if (info.audio && alive()) {
+              this.set({ subtitle: [labeled ? episode.label : th, this.props.subtitle ?? '', info.audio].filter(Boolean).join(' · ') })
+            }
           } else {
             info = (await this.takePrefetch(ep)) ?? (await this.a7.video(episode.playId))
           }
@@ -461,7 +470,7 @@ export class PlayerController {
 
   /** Resolve ep+1's video link in the background so switching is instant. */
   private prefetchNext(): void {
-    if (this.props.youtube || this.props.fourHd || this.props.fairy || isOffline()) return
+    if (this.props.youtube || this.props.fourHd || this.props.fairy || this.props.hdr || isOffline()) return
     const n = this.state.nextEp
     if (n == null || this.prefetch?.ep === n) return
     const episode = this.eps.find((e) => e.ep === n)

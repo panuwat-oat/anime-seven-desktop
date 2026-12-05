@@ -75,7 +75,10 @@ pub struct SeriesDetail {
     /// Episodes come from fairyanime.net (episode `url` = watch page to resolve; no playId).
     #[serde(default)]
     pub fairy: bool,
-    /// 4hd only: the show page (history `seriesUrl`).
+    /// Episodes come from 123-hdr.com (episode `url` = page to resolve; no playId).
+    #[serde(default)]
+    pub hdr: bool,
+    /// 4hd and 123-HD only: the show page (history `seriesUrl`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -305,6 +308,7 @@ pub fn parse_series_detail(html: &str, fallback_id: Option<i64>) -> Res<SeriesDe
         channel: String::new(),
         fourhd: false,
         fairy: false,
+        hdr: false,
         source_url: None,
         default_skip: None,
         full_title,

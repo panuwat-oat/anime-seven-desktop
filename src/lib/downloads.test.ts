@@ -84,6 +84,7 @@ describe('context menu rows by state', () => {
   it('YouTube cannot be downloaded', () => {
     expect(canDownload('yt-dr-stone')).toBe(false)
     expect(canDownload('4hd-the-mentalist')).toBe(true)
+    expect(canDownload('hdr-visionquest')).toBe(true)
     expect(canDownload('swallowed-star')).toBe(true)
   })
 })
@@ -99,6 +100,7 @@ describe('budget', () => {
     expect(perEpEstimate('a', m)).toBe(200 * MB)
     expect(perEpEstimate('c', m)).toBe(EST_BYTES_PER_EP)
     expect(perEpEstimate('4hd-x', m)).toBe(EST_BYTES_PER_EP_4HD)
+    expect(perEpEstimate('hdr-x', m)).toBe(EST_BYTES_PER_EP_4HD)
   })
   it('manual bytes: done real, unfinished at the estimate, failed nothing, automatic ignored', () => {
     const m: DlMap = {

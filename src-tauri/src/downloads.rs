@@ -20,7 +20,7 @@ pub const MB: u64 = 1024 * 1024;
 pub const GB: u64 = 1024 * MB;
 /// Size estimate of one episode (~1080p, 20 min).
 pub const EST_BYTES_PER_EP: u64 = 350 * MB;
-/// 4hd episodes are ~45 min series episodes.
+/// 4hd / 123-HD episodes are ~45 min series episodes (1080p).
 pub const EST_BYTES_PER_EP_4HD: u64 = 800 * MB;
 
 pub const RECENT_DAYS: i64 = 14;
@@ -49,11 +49,15 @@ pub fn parse_key(k: &str) -> Option<(String, i64)> {
 }
 
 /// Identity of a stored resource. plasmacdn (4hd): `host + path`, because the token query changes on every resolve
-/// while the path stays; every other host: the full (normalized) URL without fragment.
+/// while the path stays; 123-HD (24playerhd + its rotating segment hosts): `hdr:` + path only (no host, no query), because
+/// the segment host changes between episodes / servers; every other host: the full (normalized) URL without fragment.
 pub fn store_key(url: &str) -> String {
     let Ok(mut u) = Url::parse(url) else { return url.to_string() };
     if u.host_str().map(is_plasma_host).unwrap_or(false) {
         return format!("{}{}", u.host_str().unwrap_or(""), u.path());
+    }
+    if u.host_str().map(crate::hdr::is_hdr_host).unwrap_or(false) || crate::hdr::is_segment_path(u.path()) {
+        return format!("hdr:{}", u.path());
     }
     u.set_fragment(None);
     u.to_string()
@@ -313,7 +317,7 @@ pub fn per_ep(slug: &str, idx: &Index) -> u64 {
 }
 
 pub fn default_per_ep(slug: &str) -> u64 {
-    if slug.starts_with("4hd-") {
+    if slug.starts_with("4hd-") || slug.starts_with("hdr-") {
         EST_BYTES_PER_EP_4HD
     } else {
         EST_BYTES_PER_EP
