@@ -4,6 +4,7 @@ pub mod commands;
 pub mod dl_worker;
 pub mod downloads;
 pub mod error;
+pub mod events;
 pub mod fairy;
 pub mod folder_dialog;
 pub mod fourhd;
@@ -117,7 +118,20 @@ pub fn run() {
             client.set_cf(cf::make(handle.clone(), net.clone()));
             let store = Arc::new(store::HistoryStore::new(dir.join("history.json")));
             let secrets: Arc<dyn store::Secrets> = Arc::new(store::KeyringSecrets::new());
-            let gist = gist::GistSync::new(store.clone(), secrets, net.client.clone());
+            let gist = gist::GistSync::new(store.clone(), secrets.clone(), net.client.clone());
+
+            // stats log: local JSONL + its own secret gist (same token, separate mutex) + AniList genre cache
+            let events = Arc::new(events::EventStore::new(&dir));
+            let events_sync = events::EventsSync::new(
+                events.clone(),
+                secrets,
+                Arc::new(gist::HttpTransport::new(net.client.clone(), gist::API.to_string())),
+            );
+            let genres = Arc::new(events::Genres::new(
+                dir.join("genres-cache.json"),
+                Arc::new(events::HttpAni::new(net.client.clone())),
+                std::time::Duration::from_millis(700),
+            ));
 
             // offline downloads: files + worker + auto prefetch (never touches the gist)
             let dl = {
@@ -164,6 +178,9 @@ pub fn run() {
                 store: store.clone(),
                 settings: store::SettingsStore::new(dir.join("settings.json")),
                 gist: gist.clone(),
+                events: events.clone(),
+                events_sync: events_sync.clone(),
+                genres: genres.clone(),
                 dl: dl.clone(),
                 update: Mutex::new(UpdateInner {
                     state: UpdateState::Idle,
@@ -182,6 +199,15 @@ pub fn run() {
                     hd.refresh(&net).await;
                     fa.refresh(&net).await;
                     let _ = gist.pull().await;
+                });
+            }
+            // events: pull what the other devices logged (and push ours), best effort
+            if !selftest {
+                let es = events_sync.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = es.sync().await {
+                        eprintln!("[events] start sync failed: {e}");
+                    }
                 });
             }
 
@@ -232,6 +258,14 @@ pub fn run() {
                     }
                 }
                 WindowEvent::CloseRequested { .. } => {
+                    // best effort: push the events log before the process goes (3 s at most)
+                    {
+                        let st = app.state::<AppState>();
+                        if st.events.is_dirty() {
+                            let es = st.events_sync.clone();
+                            let _ = tauri::async_runtime::block_on(async move { tokio::time::timeout(std::time::Duration::from_secs(3), es.sync()).await });
+                        }
+                    }
                     // leave mini mode first so window-state saves the normal bounds
                     if app.state::<AppState>().mini.lock().unwrap().active {
                         commands::set_mini(app, false);
@@ -287,6 +321,14 @@ pub fn run() {
             commands::dl_open_folder,
             commands::dl_pick_dir,
             commands::dl_offline_src,
+            commands::events_append,
+            commands::events_all,
+            commands::events_info,
+            commands::events_clear,
+            commands::events_sync,
+            commands::genres_cache,
+            commands::genres_fetch,
+            commands::export_save,
             commands::debug_log,
             commands::debug_autotest,
             commands::debug_exit,

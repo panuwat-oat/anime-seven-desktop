@@ -3,6 +3,7 @@
 //! "mini" (bool), "dl" (downloads index without file lists), "dlmove" (download folder move progress).
 use crate::client::Client;
 use crate::error::{A7Error, Kind, Res};
+use crate::events::{EventStore, EventsInfo, EventsSync, GenreEntry, GenreReq, Genres};
 use crate::gist::{ConnectResult, GistSync, SyncState};
 use crate::history::{self as H, History};
 use crate::net::Net;
@@ -29,6 +30,9 @@ pub struct AppState {
     pub store: Arc<HistoryStore>,
     pub settings: SettingsStore,
     pub gist: Arc<GistSync>,
+    pub events: Arc<EventStore>,
+    pub events_sync: Arc<EventsSync>,
+    pub genres: Arc<Genres>,
     pub dl: Arc<DlManager>,
     pub update: Mutex<UpdateInner>,
     pub mini: Mutex<MiniState>,
@@ -216,6 +220,74 @@ pub async fn sync_pull(st: S<'_>) -> Res<()> {
 #[tauri::command]
 pub fn sync_state(st: S<'_>) -> SyncState {
     st.gist.state()
+}
+
+// ---------------------------------------------------------------- stats log (docs/stats/SPEC.md)
+
+/// Record one event (`{type, ...fields}`; id / t / dev are added here). Dropped while collection is off.
+#[tauri::command]
+pub fn events_append(st: S<'_>, ev: Value) {
+    let ty = ev.get("type").and_then(|t| t.as_str()).unwrap_or("").to_string();
+    if st.events.append(&ev).is_some() {
+        // config / genre_set go out almost at once, everything else on the 5 minute timer
+        st.events_sync.schedule(matches!(ty.as_str(), "config" | "genre_set"));
+    }
+}
+
+/// Every event after the latest clear, sorted by (t, id).
+#[tauri::command]
+pub fn events_all(st: S<'_>) -> Vec<Value> {
+    st.events.all()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventsInfoOut {
+    #[serde(flatten)]
+    pub info: EventsInfo,
+    /// Events gist id (null = events sync off / not created yet). Shown only in the "ask Claude" text, never written to files.
+    pub gist_id: Option<String>,
+    pub sync_on: bool,
+}
+
+#[tauri::command]
+pub fn events_info(st: S<'_>) -> EventsInfoOut {
+    EventsInfoOut { info: st.events.info(), gist_id: st.events_sync.gist_id(), sync_on: st.events_sync.enabled() }
+}
+
+/// "ลบสถิติทั้งหมด": drops every event here, then the gist is cleaned and other devices follow on their next pull.
+#[tauri::command]
+pub fn events_clear(st: S<'_>) {
+    st.events.clear();
+    st.events_sync.schedule(true);
+}
+
+/// Pull + push now (stats page opens). Errors are returned for logging only.
+#[tauri::command]
+pub async fn events_sync(st: S<'_>) -> Res<()> {
+    st.events_sync.sync().await.map_err(A7Error::network)
+}
+
+#[tauri::command]
+pub fn genres_cache(st: S<'_>) -> std::collections::BTreeMap<String, GenreEntry> {
+    st.genres.cache()
+}
+
+/// Look the given titles up on AniList (cached; only unknown slugs cost a request).
+#[tauri::command]
+pub async fn genres_fetch(st: S<'_>, items: Vec<GenreReq>) -> Res<std::collections::BTreeMap<String, GenreEntry>> {
+    Ok(st.genres.fetch(items).await)
+}
+
+/// Save dialog + write a text file (stats CSV / JSON export). Returns the chosen path, null when cancelled.
+#[tauri::command]
+pub async fn export_save(app: AppHandle, name: String, content: String) -> Res<Option<String>> {
+    let ext = std::path::Path::new(&name).extension().and_then(|e| e.to_str()).unwrap_or("txt").to_string();
+    let Some(path) = crate::folder_dialog::pick_save(&app, &name, &ext.to_uppercase(), &ext) else {
+        return Ok(None);
+    };
+    std::fs::write(&path, content.as_bytes()).map_err(|e| A7Error::network(e.to_string()))?;
+    Ok(Some(path.to_string_lossy().to_string()))
 }
 
 // ---------------------------------------------------------------- settings

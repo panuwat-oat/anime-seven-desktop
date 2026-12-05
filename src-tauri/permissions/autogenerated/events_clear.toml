@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-events-clear"
+description = "Enables the events_clear command without any pre-configured scope."
+commands.allow = ["events_clear"]
+
+[[permission]]
+identifier = "deny-events-clear"
+description = "Denies the events_clear command without any pre-configured scope."
+commands.deny = ["events_clear"]

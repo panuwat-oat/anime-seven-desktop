@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-events-info"
+description = "Enables the events_info command without any pre-configured scope."
+commands.allow = ["events_info"]
+
+[[permission]]
+identifier = "deny-events-info"
+description = "Denies the events_info command without any pre-configured scope."
+commands.deny = ["events_info"]

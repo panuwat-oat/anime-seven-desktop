@@ -146,20 +146,24 @@ pub trait Secrets: Send + Sync {
     fn set_token(&self, v: Option<&str>);
     fn gist_id(&self) -> Option<String>;
     fn set_gist_id(&self, v: Option<&str>);
+    /// Id of the separate events gist (stats log). Cleared together with the token.
+    fn events_gist_id(&self) -> Option<String>;
+    fn set_events_gist_id(&self, v: Option<&str>);
     fn clear(&self) {
         self.set_token(None);
         self.set_gist_id(None);
+        self.set_events_gist_id(None);
     }
 }
 
 pub struct KeyringSecrets {
     service: &'static str,
-    cache: Mutex<(Option<Option<String>>, Option<Option<String>>)>,
+    cache: Mutex<(Option<Option<String>>, Option<Option<String>>, Option<Option<String>>)>,
 }
 
 impl KeyringSecrets {
     pub fn new() -> Self {
-        KeyringSecrets { service: "anime-seven-desktop", cache: Mutex::new((None, None)) }
+        KeyringSecrets { service: "anime-seven-desktop", cache: Mutex::new((None, None, None)) }
     }
     fn entry(&self, name: &str) -> Option<keyring::Entry> {
         keyring::Entry::new(self.service, name).ok()
@@ -198,10 +202,18 @@ impl Secrets for KeyringSecrets {
         self.write("gist-id", v);
         self.cache.lock().unwrap().1 = Some(v.map(|s| s.to_string()));
     }
+    fn events_gist_id(&self) -> Option<String> {
+        let mut c = self.cache.lock().unwrap();
+        c.2.get_or_insert_with(|| self.read("events-gist-id")).clone()
+    }
+    fn set_events_gist_id(&self, v: Option<&str>) {
+        self.write("events-gist-id", v);
+        self.cache.lock().unwrap().2 = Some(v.map(|s| s.to_string()));
+    }
 }
 
 #[derive(Default)]
-pub struct MemSecrets(Mutex<(Option<String>, Option<String>)>);
+pub struct MemSecrets(Mutex<(Option<String>, Option<String>, Option<String>)>);
 impl Secrets for MemSecrets {
     fn token(&self) -> Option<String> {
         self.0.lock().unwrap().0.clone()
@@ -214,6 +226,12 @@ impl Secrets for MemSecrets {
     }
     fn set_gist_id(&self, v: Option<&str>) {
         self.0.lock().unwrap().1 = v.map(|s| s.to_string());
+    }
+    fn events_gist_id(&self) -> Option<String> {
+        self.0.lock().unwrap().2.clone()
+    }
+    fn set_events_gist_id(&self, v: Option<&str>) {
+        self.0.lock().unwrap().2 = v.map(|s| s.to_string());
     }
 }
 

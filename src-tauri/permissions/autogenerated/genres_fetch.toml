@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-genres-fetch"
+description = "Enables the genres_fetch command without any pre-configured scope."
+commands.allow = ["genres_fetch"]
+
+[[permission]]
+identifier = "deny-genres-fetch"
+description = "Denies the genres_fetch command without any pre-configured scope."
+commands.deny = ["genres_fetch"]

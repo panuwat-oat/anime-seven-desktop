@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-events-append"
+description = "Enables the events_append command without any pre-configured scope."
+commands.allow = ["events_append"]
+
+[[permission]]
+identifier = "deny-events-append"
+description = "Denies the events_append command without any pre-configured scope."
+commands.deny = ["events_append"]

@@ -18,3 +18,15 @@ pub fn pick_folder(app: &tauri::AppHandle, start: PathBuf) -> Option<PathBuf> {
 pub fn pick_folder(_app: &tauri::AppHandle, _start: PathBuf) -> Option<PathBuf> {
     None
 }
+
+/// Save dialog; None = cancelled. Same rules as `pick_folder`.
+#[cfg(not(test))]
+pub fn pick_save(app: &tauri::AppHandle, name: &str, filter_name: &str, ext: &str) -> Option<PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog().file().set_file_name(name).add_filter(filter_name, &[ext]).blocking_save_file().and_then(|p| p.into_path().ok())
+}
+
+#[cfg(test)]
+pub fn pick_save(_app: &tauri::AppHandle, _name: &str, _filter_name: &str, _ext: &str) -> Option<PathBuf> {
+    None
+}

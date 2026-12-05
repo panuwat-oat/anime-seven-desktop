@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-events-sync"
+description = "Enables the events_sync command without any pre-configured scope."
+commands.allow = ["events_sync"]
+
+[[permission]]
+identifier = "deny-events-sync"
+description = "Denies the events_sync command without any pre-configured scope."
+commands.deny = ["events_sync"]
