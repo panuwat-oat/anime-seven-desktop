@@ -1,0 +1,141 @@
+# Builds the Windows installer and the macOS app (Apple Silicon), commits the version bump to master and creates
+# a DRAFT release vX with latest.json for the in-app updater. tools/release-ci.sh (in the helper project) starts
+# this together with the Android workflow and publishes both drafts only when both succeeded.
+# Secret (set by the owner, never committed): TAURI_SIGNING_PRIVATE_KEY (the updater key; its password is empty).
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 1.0.32"
+        required: true
+      notes:
+        description: "Release notes (Thai, multi-line OK); also shown by the in-app updater"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VER: ${{ inputs.version }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version: $VER"; exit 1; }
+          if gh release view "v$VER" >/dev/null 2>&1; then echo "v$VER already exists"; exit 1; fi
+          [ "$HAS_KEY" = true ] || { echo "secret TAURI_SIGNING_PRIVATE_KEY is not set"; exit 1; }
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            args: ""
+          - os: macos-latest
+            args: "--bundles app,dmg"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Tests
+        if: runner.os == 'macOS'
+        run: npm test
+      - run: node tools/bump-version.mjs "$VER"
+        shell: bash
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: npx tauri build ${{ matrix.args }}
+        shell: bash
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir out
+          B=src-tauri/target/release/bundle
+          if [ "$RUNNER_OS" = Windows ]; then
+            EXE="$B/nsis/Anime Seven_${VER}_x64-setup.exe"
+            cp "$EXE" "out/AnimeSeven-Setup-$VER.exe"
+            cp "$EXE.sig" "out/windows.sig"
+          else
+            TGZ="$B/macos/Anime Seven.app.tar.gz"
+            cp "$TGZ" "out/AnimeSeven-$VER-mac-arm64.app.tar.gz"
+            cp "$TGZ.sig" "out/mac.sig"
+            cp "$B/dmg/Anime Seven_${VER}_aarch64.dmg" "out/AnimeSeven-$VER-mac-arm64.dmg"
+          fi
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ runner.os }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          path: bundles
+          merge-multiple: true
+      - name: Commit version bump
+        run: |
+          node tools/bump-version.mjs "$VER"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: release $VER"
+          git push origin HEAD:master
+      - name: latest.json
+        env:
+          NOTES: ${{ inputs.notes }}
+          DL: https://github.com/${{ github.repository }}/releases/download/v${{ inputs.version }}
+        run: |
+          WSIG="$(cat bundles/windows.sig)" MSIG="$(cat bundles/mac.sig)" node -e '
+          const e = process.env
+          const j = {
+            version: e.VER, notes: e.NOTES, pub_date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+            platforms: {
+              "windows-x86_64": { signature: e.WSIG.trim(), url: `${e.DL}/AnimeSeven-Setup-${e.VER}.exe` },
+              "darwin-aarch64": { signature: e.MSIG.trim(), url: `${e.DL}/AnimeSeven-${e.VER}-mac-arm64.app.tar.gz` },
+            },
+          }
+          require("fs").writeFileSync("bundles/latest.json", JSON.stringify(j, null, 2))'
+          rm bundles/*.sig
+          ls -la bundles
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          printf '%s\n' "$NOTES" > notes.md
+          gh release create "v$VER" bundles/* --draft --target "$(git rev-parse HEAD)" \
+            --title "v$VER" --notes-file notes.md
