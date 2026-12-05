@@ -1,0 +1,42 @@
+{
+  "_comment": "computeStats(events, range, nowMs=1796446800000, tzOffsetMin=420, genreLookup = {} i.e. AniList knows nothing; manual genre_set still applies)",
+  "7d": {
+    "rangeStartDay": "2026-11-29",
+    "totalSec": 1320,
+    "prevTotalSec": 0,
+    "activeDays": 2,
+    "daysInRange": 7,
+    "avgPerDaySec": 189,
+    "episodes": 2,
+    "finishedEps": 1,
+    "series": 2,
+    "newSeries": 2,
+    "bars": [
+      {"label": "อา", "sec": 0}, {"label": "จ", "sec": 0}, {"label": "อ", "sec": 0},
+      {"label": "พ", "sec": 0}, {"label": "พฤ", "sec": 0},
+      {"label": "ศ", "sec": 1200, "bySeries": {"swallowed-star": 1200}},
+      {"label": "วันนี้", "sec": 120, "bySeries": {"frieren": 120}}
+    ],
+    "timeOfDay": {"morning": 120, "afternoon": 0, "evening": 1200, "night": 0},
+    "genres": [{"genre": "ผจญภัย", "sec": 120}, {"genre": "แฟนตาซี", "sec": 120}],
+    "unknownGenreSeries": ["swallowed-star"],
+    "topSeries": [
+      {"slug": "swallowed-star", "title": "Swallowed Star มหาศึกล้างพิภพ", "sec": 1200, "eps": 1},
+      {"slug": "frieren", "title": "Frieren คำอธิษฐานในวันที่จากลา", "sec": 120, "eps": 1}
+    ],
+    "skipOp": {"skipped": 1, "of": 2},
+    "speed": {"rate": 1.5, "sharePct": 91, "otherRate": 1},
+    "abandoned": [],
+    "searches": {"total": 2, "top": [{"q": "frieren", "count": 2}]}
+  },
+  "30d": {
+    "rangeStartDay": "2026-11-06",
+    "totalSec": 1500,
+    "episodes": 3,
+    "finishedEps": 1,
+    "series": 3,
+    "newSeries": 3,
+    "barsCount": 5,
+    "abandoned": [{"slug": "dr-stone", "title": "Dr. Stone", "sec": 180}]
+  }
+}

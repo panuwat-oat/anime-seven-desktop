@@ -1,0 +1,15 @@
+{"id":"d-7k2q-1795143480000-1","t":1795143480000,"dev":"d-7k2q","type":"open_series","slug":"dr-stone","title":"Dr. Stone"}
+{"id":"d-7k2q-1795143600000-2","t":1795143600000,"dev":"d-7k2q","type":"play","slug":"dr-stone","ep":1,"title":"Dr. Stone","pos":0}
+{"id":"d-7k2q-1795143780000-3","t":1795143780000,"dev":"d-7k2q","type":"watch","slug":"dr-stone","ep":1,"sec":180,"rate":1}
+{"id":"a-91xz-1796392800000-4","t":1796392800000,"dev":"a-91xz","type":"play","slug":"swallowed-star","ep":229,"title":"Swallowed Star มหาศึกล้างพิภพ","pos":0}
+{"id":"a-91xz-1796392805000-5","t":1796392805000,"dev":"a-91xz","type":"skip_op","slug":"swallowed-star","ep":229,"from":5,"to":140,"auto":true}
+{"id":"a-91xz-1796392806000-6","t":1796392806000,"dev":"a-91xz","type":"speed","slug":"swallowed-star","ep":229,"rate":1.5}
+{"id":"a-91xz-1796393400000-7","t":1796393400000,"dev":"a-91xz","type":"watch","slug":"swallowed-star","ep":229,"sec":600,"rate":1.5}
+{"id":"a-91xz-1796394000000-8","t":1796394000000,"dev":"a-91xz","type":"watch","slug":"swallowed-star","ep":229,"sec":600,"rate":1.5}
+{"id":"a-91xz-1796394001000-9","t":1796394001000,"dev":"a-91xz","type":"ep_end","slug":"swallowed-star","ep":229,"pct":95}
+{"id":"d-7k2q-1796432340000-10","t":1796432340000,"dev":"d-7k2q","type":"search","q":"frieren","results":3}
+{"id":"d-7k2q-1796432370000-11","t":1796432370000,"dev":"d-7k2q","type":"search","q":"Frieren ","results":3}
+{"id":"d-7k2q-1796432400000-12","t":1796432400000,"dev":"d-7k2q","type":"play","slug":"frieren","ep":1,"title":"Frieren คำอธิษฐานในวันที่จากลา","pos":0}
+{"id":"d-7k2q-1796432520000-13","t":1796432520000,"dev":"d-7k2q","type":"watch","slug":"frieren","ep":1,"sec":120,"rate":1}
+{"id":"d-7k2q-1796432521000-14","t":1796432521000,"dev":"d-7k2q","type":"pause","slug":"frieren","ep":1,"pos":122}
+{"id":"d-7k2q-1796436000000-15","t":1796436000000,"dev":"d-7k2q","type":"genre_set","slug":"frieren","genres":["แฟนตาซี","ผจญภัย"]}
