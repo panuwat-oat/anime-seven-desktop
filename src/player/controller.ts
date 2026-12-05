@@ -10,6 +10,7 @@ import { neighbourEp, splitTitle, formatTime, formatRate, rateMatches } from './
 import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
 import { videoIdOf } from './youtubeEngine'
 import { saveEpThumb } from '../lib/thumbs'
+import { clearsFinished } from '../lib/newEpisodes'
 import type { A7Api, A7Error, Episode, HistRecord, ProgressPatch, VideoInfo } from '../shared-types'
 
 export type PlayerEpisode = Episode & {
@@ -304,7 +305,9 @@ export class PlayerController {
         seriesUrl: hd ? this.props.seriesUrl : yt || fa ? this.eps[0]?.url : `https://www.anime-seven.com/${this.props.seriesId}/`,
         pos: Math.floor(resume),
         dur: sameEp ? prev?.dur ?? 0 : 0,
-        done: false
+        done: false,
+        // starting an episode past everything seen: the series is not finished any more
+        ...(clearsFinished(prev, ep) ? { finished: false } : {})
       })
 
       const [en, th] = splitTitle(this.props.title)

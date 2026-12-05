@@ -97,6 +97,8 @@ export interface HistRecord {
   pos?: number
   dur?: number
   done?: boolean
+  /** Whole series marked as finished (synced; cleared when an episode past everything seen starts). */
+  finished?: boolean
   nextUrl?: string | null
   watched?: number[]
   skip?: { introEnd?: number; outroSkip?: number; t?: number; [k: string]: unknown }
@@ -114,6 +116,7 @@ export interface ProgressPatch {
   seriesUrl?: string
   poster?: string
   done?: boolean
+  finished?: boolean
   nextUrl?: string | null
 }
 

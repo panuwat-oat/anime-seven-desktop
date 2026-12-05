@@ -7,6 +7,7 @@
   --accent:#E11D48; --accent-press:#BE123C; --accent-soft:rgba(225,29,72,.16);
   --op:#F59E0B; --op-soft:rgba(245,158,11,.18);
   --ed:#8B5CF6; --ed-soft:rgba(139,92,246,.20); --ed-text:#C4B5FD;
+  --new-ep:#BE123C; --new-ep-text:#FB7185; --finished:#86EFAC; --badge-bg:rgba(0,0,0,.82);
   --ok:#22C55E; --ok-soft:rgba(34,197,94,.16); --err:#EF4444;
   --scrim:rgba(0,0,0,.62); --white:#fff;
   --wall-a:#1d2b4a; --wall-b:#3b2550;
@@ -37,8 +38,8 @@
 
 /* reduced motion: opacity fades only, no movement */
 @media (prefers-reduced-motion:reduce){
-  .screen,.vgrid.stg .vc,.menu,.toast,.a7p .ptoast,.a7p .nextcard,.a7p .panel,.a7p .tl .tip{animation-name:a7-fade!important}
-  .tw.leaving .toast{animation-name:a7-fade-out!important}
+  .screen,.vgrid.stg .vc,.menu,.toast,.ntoast,.a7p .ptoast,.a7p .nextcard,.a7p .panel,.a7p .tl .tip{animation-name:a7-fade!important}
+  .tw.leaving .toast,.tw.leaving .ntoast{animation-name:a7-fade-out!important}
   .a7p .osd{animation-name:a7-osd-fade!important}
   .btn:active,.chip:active,.fchip:active,.ib:active,.nav-a:active,.ep:active,.dres:active,.vc .th:active,
   .a7p .eprow:active,.a7p .wchip:active,.a7p .wopen:active{transform:none!important}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CloudOff, Download, Info, TriangleAlert, X } from 'lucide-react'
+import { CloudOff, Download, Info, Sparkles, TriangleAlert, X } from 'lucide-react'
 import type { SyncState, UpdateState } from '../shared-types'
 import type { FlashOpts } from '../hooks/nav'
 import { updateToastMode } from '../lib/updateToast'
+import type { NewEpToast } from '../lib/newEpisodeCheck'
 
 /** The toast currently shown by `flash` (id changes with every new one so timers restart). */
 export interface FlashState extends FlashOpts {
@@ -27,12 +28,15 @@ function Presence({ show, children }: { show: boolean; children: ReactNode }) {
   return <div className={'tw' + (show ? '' : ' leaving')}>{show ? children : last.current}</div>
 }
 
-export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
+export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash, newEp, onNewEpGo, onNewEpClose }: {
   update: UpdateState
   sync: SyncState
   onRetrySync: () => void
   flash: FlashState | null
   onDismissFlash: () => void
+  newEp: NewEpToast | null
+  onNewEpGo: (t: NewEpToast) => void
+  onNewEpClose: (t: NewEpToast) => void
 }) {
   const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(null)
   const [dismissedSyncErr, setDismissedSyncErr] = useState<string | null>(null)
@@ -57,6 +61,17 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash }: {
 
   return (
     <div className="toasts" aria-live="polite">
+      <Presence show={!!newEp}>{newEp && (
+        <div className="ntoast" role="status" key={newEp.id}>
+          <Sparkles size={20} className="nt-ic" aria-hidden="true" />
+          <div className="grow">
+            <b>{newEp.title}</b>
+            <small>{newEp.body}</small>
+          </div>
+          <button className="btn sm" onClick={() => onNewEpGo(newEp)}>ดูเลย</button>
+          <button className="ib" aria-label="ปิด" onClick={() => onNewEpClose(newEp)}><X size={16} /></button>
+        </div>
+      )}</Presence>
       <Presence show={!!flash}>{flash && (
         <div className="toast" role="status" key={flash.id}>
           <div className={`ic${flash.tone === 'info' ? '' : ' err'}`}>{flash.tone === 'info' ? <Info size={20} /> : <TriangleAlert size={20} />}</div>

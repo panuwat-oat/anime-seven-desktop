@@ -384,3 +384,19 @@ img.pic.ld{opacity:1}
 .fillbtn .lbl2{position:relative;mix-blend-mode:difference;color:#fff}
 .fillbtn.soft .fill{background:rgba(255,255,255,.3)}
 .fillbtn.soft .lbl2{mix-blend-mode:normal;color:inherit}
+
+/* ===== new episodes / finished series (UI book d-home-newep, d-home-finished) ===== */
+.vc .th .nep,.vc .th .fin{position:absolute;top:6px;left:6px;border-radius:6px;padding:2px 8px;font-size:12px;line-height:16px;display:flex;align-items:center;gap:4px;white-space:nowrap}
+.vc .th .nep{background:var(--new-ep);color:#fff;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.vc .th .fin{background:var(--badge-bg);color:var(--finished);font-weight:600}
+.vc .th.hasb .tag{top:32px}
+.vc.dim .th img{filter:saturate(.35) brightness(.7)}
+.vc.dim .t .vt{color:var(--text-2)}
+.st-new{color:var(--new-ep-text);font-weight:600}
+.ntoast{pointer-events:auto;width:380px;border-radius:var(--r-xl);background:rgba(22,22,24,.97);box-shadow:inset 0 0 0 1px rgba(225,29,72,.45),0 10px 30px rgba(0,0,0,.6);padding:8px 8px 8px 16px;display:flex;gap:10px;align-items:center;font-size:13.5px;animation:a7-slide-up var(--t-med) var(--ease) backwards}
+.ntoast .nt-ic{color:var(--accent);flex:none}
+.ntoast b{font-weight:600}
+.ntoast .grow{flex:1;min-width:0;line-height:1.35}
+.ntoast small{display:block;color:var(--text-3);font-size:12px}
+.ntoast .btn{flex:none}
+.tw.leaving .ntoast{animation:a7-slide-down var(--t-fast) var(--ease-exit) forwards}

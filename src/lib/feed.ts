@@ -162,7 +162,8 @@ export function dayText(ms: number | undefined, now: number): string {
   return `${n} วันก่อน`
 }
 
-export function cardView(item: FeedItem, d: SeriesDetail | null | undefined, dl: DlMap, catalog: SeriesCard[], now: number): CardView {
+/** `finished` = the whole series is marked as watched (status word replaces the episode status). */
+export function cardView(item: FeedItem, d: SeriesDetail | null | undefined, dl: DlMap, catalog: SeriesCard[], now: number, opts: { finished?: boolean } = {}): CardView {
   const seriesTitle = item.title || d?.title || item.slug
   const e = item.entry
   if (!e) {
@@ -191,7 +192,10 @@ export function cardView(item: FeedItem, d: SeriesDetail | null | undefined, dl:
   let status: string
   let durText: string | undefined
   let progress = 0
-  if (t.next) {
+  if (opts.finished) {
+    status = 'ดูจบทั้งเรื่อง'
+    progress = 1
+  } else if (t.next) {
     status = 'ตอนถัดไปของคุณ'
   } else if (r.done) {
     status = 'ดูจบแล้ว'

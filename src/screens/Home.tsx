@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { ArrowDownToLine, CircleCheck, Cloud, EllipsisVertical, Play, Scissors, Search, Trash2, Tv } from 'lucide-react'
+import { ArrowDownToLine, CheckCheck, CircleCheck, Cloud, EllipsisVertical, Play, Scissors, Search, Sparkles, Trash2, Tv } from 'lucide-react'
 import type { SeriesCard, SeriesDetail } from '../shared-types'
 import type { DlMap } from '../lib/downloads'
 import { useAppData } from '../hooks/appData'
@@ -9,6 +9,8 @@ import { canDownload } from '../lib/downloads'
 import { buildEntries, epOf, type Entry } from '../lib/entries'
 import { HOME_FILTERS, buildFeed, cardView, type CardView, type FeedItem, type HomeFilter } from '../lib/feed'
 import { errorText, skipFor } from '../lib/format'
+import { isFinished, newCount, orderEntries, type NewEpStore } from '../lib/newEpisodes'
+import { useNewEp } from '../lib/newEpisodeCheck'
 import { resumeTarget } from '../lib/resume'
 import { fetchSeries, peekSeries, useWarmSeries } from '../lib/seriesCache'
 import { subscribeThumbs, thumbsVersion } from '../lib/thumbs'
@@ -19,6 +21,13 @@ import { SkipDialog } from '../components/SkipDialog'
 
 /** The chip survives going to a series page and back (this screen is re-created every time). */
 let lastFilter: HomeFilter = 'continue'
+
+const HOME_FILTER_EVENT = 'a7:home-filter'
+/** Switch the chip from outside (new-episode toast "ดูเลย" with several series). */
+export function requestHomeFilter(f: HomeFilter): void {
+  lastFilter = f
+  window.dispatchEvent(new CustomEvent<HomeFilter>(HOME_FILTER_EVENT, { detail: f }))
+}
 
 /** "อัปเดตล่าสุดในเว็บ" is fetched once per few minutes, not on every visit to the home screen. */
 const WEB_TTL_MS = 5 * 60 * 1000
@@ -38,6 +47,15 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
     lastFilter = f
     setFilterState(f)
   }
+  useEffect(() => {
+    const on = (e: Event) => {
+      setStagger(true)
+      setFilterState((e as CustomEvent<HomeFilter>).detail)
+    }
+    window.addEventListener(HOME_FILTER_EVENT, on)
+    return () => window.removeEventListener(HOME_FILTER_EVENT, on)
+  }, [])
+  const newEp = useNewEp()
   const [yt, setYt] = useState<SeriesCard[] | null>(null)
   const [ytErr, setYtErr] = useState<unknown>(null)
   const [hd, setHd] = useState<SeriesCard[] | null>(null)
@@ -91,12 +109,19 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
 
   const catalog = useMemo(() => [...(yt ?? []), ...(fa ?? []), ...(hd ?? [])], [yt, fa, hd])
   const entries = useMemo(() => buildEntries(history, catalog), [history, catalog])
-  const items = useMemo(
+  const feed = useMemo(
     () => buildFeed(filter, { entries, yt: yt ?? [], fa: fa ?? [], hd: hd ?? [], web: web?.cards ?? [], dl, hidden: pending }),
     [filter, entries, yt, fa, hd, web, dl, pending]
   )
+  // ดูต่อ / ทั้งหมด: series with new episodes first, finished series last in their own section
+  const { items, finishedItems } = useMemo(() => {
+    if (filter !== 'continue' && filter !== 'all') return { items: feed, finishedItems: [] as FeedItem[] }
+    const isDone = (i: FeedItem) => !!i.entry && isFinished(i.entry.record)
+    const ordered = orderEntries(feed, (i) => !!i.entry && newCount(i.entry.record, newEp[i.slug]) > 0, isDone)
+    return { items: ordered.filter((i) => !isDone(i)), finishedItems: ordered.filter(isDone) }
+  }, [feed, filter, newEp])
   // series details give the episode names / season counts on the cards
-  useWarmSeries([...items.slice(0, 16).map((i) => i.seriesId), ...(hd ?? []).map((c) => c.id)].filter((n): n is number => n !== null))
+  useWarmSeries([...[...items.slice(0, 16), ...finishedItems.slice(0, 8)].map((i) => i.seriesId), ...(hd ?? []).map((c) => c.id)].filter((n): n is number => n !== null))
 
   const play = useCallback(async (e: Entry) => {
     if (e.seriesId === null) return
@@ -144,6 +169,19 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
     }
   }
 
+  /** "ดูจบทั้งเรื่องแล้ว" / undo: synced through the history record. */
+  const setFinished = (item: FeedItem, entry: Entry, view: CardView, finished: boolean) => {
+    void window.a7.history.progress(entry.slug, { finished })
+    if (!finished) return
+    const name = item.title || view.title
+    flash('ดูได้ในหัวข้อ "ดูจบแล้ว" ท้ายรายการ', {
+      title: `ย้าย ${name} ไปดูจบแล้ว`,
+      tone: 'info',
+      ms: 4000,
+      action: { label: 'เลิกทำ', run: () => void window.a7.history.progress(entry.slug, { finished: false }) }
+    })
+  }
+
   const menuItems = (m: NonNullable<typeof menu>): MenuItem[] => {
     const { item, entry, view } = m
     const d = item.seriesId !== null ? peekSeries(item.seriesId) : undefined
@@ -152,7 +190,10 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
       ...(item.seriesId !== null ? [{ label: 'ไปหน้าเรื่อง', icon: <Tv size={16} />, onSelect: () => openSeries(item) }] : []),
       ...(canSave ? [{ label: 'โหลดตอนนี้เก็บไว้', icon: <ArrowDownToLine size={16} />, onSelect: () => void saveNow(entry) }] : []),
       { label: 'ตั้งเวลาข้าม OP/ED', icon: <Scissors size={16} />, onSelect: () => setSkipFor(entry) },
-      { label: 'ลบออกจากประวัติ', icon: <Trash2 size={16} />, danger: true, onSelect: () => void window.a7.history.remove(entry.slug) }
+      isFinished(entry.record)
+        ? { label: 'ยกเลิก ดูจบทั้งเรื่อง', icon: <CheckCheck size={16} />, onSelect: () => setFinished(item, entry, view, false) }
+        : { label: 'ดูจบทั้งเรื่องแล้ว', icon: <CheckCheck size={16} />, onSelect: () => setFinished(item, entry, view, true) },
+      { label: 'ลบออกจากประวัติ', icon: <Trash2 size={16} />, danger: true, sep: true, onSelect: () => void window.a7.history.remove(entry.slug) }
     ]
   }
 
@@ -169,7 +210,7 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
     } else loadHd()
   }
 
-  const shownEmpty = !loadingList && items.length === 0
+  const shownEmpty = !loadingList && items.length + finishedItems.length === 0
 
   return (
     <div className="home">
@@ -211,6 +252,7 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
                   item={i}
                   catalog={catalog}
                   dl={dl}
+                  newEp={newEp}
                   onPlay={() => i.entry && void play(i.entry)}
                   onOpen={() => openSeries(i)}
                   onMenu={i.entry ? (ev) => openMenu(ev, i, i.entry!) : undefined}
@@ -222,6 +264,27 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
           {filter === 'all' && web === null && <SkeletonGrid count={4} />}
           {filter === 'all' && web?.error !== undefined && (
             <div className="pad-t"><ErrorBox message={errorText(web.error)} onRetry={loadWeb} /></div>
+          )}
+
+          {finishedItems.length > 0 && (
+            <>
+              <div className="sec-h"><h3>ดูจบแล้ว</h3></div>
+              <div className="vgrid" role="list" aria-label="ดูจบแล้ว">
+                {finishedItems.map((i, n) => (
+                  <VideoCard
+                    key={i.key}
+                    slot={staggerIndex(n)}
+                    item={i}
+                    catalog={catalog}
+                    dl={dl}
+                    newEp={newEp}
+                    onPlay={() => i.entry && void play(i.entry)}
+                    onOpen={() => openSeries(i)}
+                    onMenu={i.entry ? (ev) => openMenu(ev, i, i.entry!) : undefined}
+                  />
+                ))}
+              </div>
+            </>
           )}
         </>
       )}
@@ -274,23 +337,28 @@ function SkeletonGrid({ count = 8 }: { count?: number }) {
   )
 }
 
-function VideoCard({ item, slot, catalog, dl, onPlay, onOpen, onMenu }: {
+function VideoCard({ item, slot, catalog, dl, newEp, onPlay, onOpen, onMenu }: {
   item: FeedItem
   slot: number
   catalog: SeriesCard[]
   dl: DlMap
+  newEp: NewEpStore
   onPlay: () => void
   onOpen: () => void
   onMenu?: (e: React.MouseEvent) => void
 }) {
   const d: SeriesDetail | undefined = item.seriesId !== null ? peekSeries(item.seriesId) : undefined
-  const v = cardView(item, d, dl, catalog, Date.now())
+  const finished = !!item.entry && isFinished(item.entry.record)
+  const v = cardView(item, d, dl, catalog, Date.now(), { finished })
+  const nNew = item.entry ? newCount(item.entry.record, newEp[item.slug]) : 0
+  const latest = newEp[item.slug]?.latest ?? 0
+  const badged = finished || nNew > 0
   const resumable = !!item.entry && item.seriesId !== null
   const series = item.title || d?.title || item.slug
   return (
-    <div className={'vc' + (onMenu ? ' hasmenu' : '')} role="listitem" onContextMenu={onMenu} style={{ ['--i' as string]: slot }}>
+    <div className={'vc' + (onMenu ? ' hasmenu' : '') + (finished ? ' dim' : '')} role="listitem" onContextMenu={onMenu} style={{ ['--i' as string]: slot }}>
       <button
-        className="th"
+        className={'th' + (badged ? ' hasb' : '')}
         onClick={(e) => {
           if (resumable) {
             setTransitionSource(e.currentTarget)
@@ -301,6 +369,11 @@ function VideoCard({ item, slot, catalog, dl, onPlay, onOpen, onMenu }: {
       >
         <Pic src={v.thumb} fallback={v.poster} />
         <span className="play-ic" aria-hidden="true"><span><Play size={20} fill="currentColor" /></span></span>
+        {finished ? (
+          <span className="fin" aria-label="ดูจบทั้งเรื่องแล้ว"><CheckCheck size={12} aria-hidden="true" />ดูจบทั้งเรื่อง</span>
+        ) : nNew > 0 ? (
+          <span className="nep" role="status" aria-label={`มีตอนใหม่ ${nNew} ตอน`}><Sparkles size={12} aria-hidden="true" />ตอนใหม่ {nNew}</span>
+        ) : null}
         {v.downloaded && <span className="tag"><CircleCheck size={11} />โหลดไว้แล้ว</span>}
         {v.durText && <span className="dur">{v.durText}</span>}
         {v.progress > 0 && <span className="pr"><i style={{ width: `${v.progress * 100}%` }} /></span>}
@@ -311,7 +384,7 @@ function VideoCard({ item, slot, catalog, dl, onPlay, onOpen, onMenu }: {
         </button>
         <div className="t">
           <button className="vt" onClick={onOpen} title={v.title}>{v.title}</button>
-          <span>{v.sub}</span>
+          <span>{nNew > 0 && <><b className="st-new">ตอนใหม่ถึงตอน {latest}</b> · </>}{v.sub}</span>
         </div>
       </div>
       {onMenu && (

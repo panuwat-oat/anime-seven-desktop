@@ -12,6 +12,7 @@ import {
 import { errorText, fmtTime, skipFor } from '../lib/format'
 import { epName, progressOf, resumeTarget } from '../lib/resume'
 import { useSeries } from '../lib/seriesCache'
+import { acknowledgeSeries } from '../lib/newEpisodeCheck'
 import { ytThumb } from '../lib/entries'
 import { seriesMeta } from '../lib/rows'
 import { getEpThumb } from '../lib/thumbs'
@@ -93,6 +94,10 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: FlashFn
     const k = dlKey(d.slug, ep)
     return pending.has(k) ? undefined : dl[k]
   }
+
+  // opening the series page acknowledges its newest episode (clears the new-episode badge)
+  const newestEp = d.episodes.reduce((m, e) => Math.max(m, e.ep), 0)
+  useEffect(() => acknowledgeSeries(d.slug, newestEp), [d.slug, newestEp])
 
   const watched = useMemo(() => new Set(rec?.watched ?? []), [rec])
   const t = rec ? resumeTarget(rec, d) : null

@@ -7,7 +7,12 @@ import { runningPercent } from './lib/downloads'
 import { AppBar, OfflineBanner, SearchBox, SyncStatus } from './components/AppBar'
 import { Sidebar } from './components/Sidebar'
 import { Toasts, type FlashState } from './components/Toasts'
-import { HomeScreen } from './screens/Home'
+import { dismissNewEpToast, useNewEpisodeChecker, useNewEpToast, type NewEpToast } from './lib/newEpisodeCheck'
+import { fetchSeries, peekSeries } from './lib/seriesCache'
+import { epOf } from './lib/entries'
+import { resumeTarget } from './lib/resume'
+import { errorText } from './lib/format'
+import { HomeScreen, requestHomeFilter } from './screens/Home'
 import { SeriesScreen } from './screens/Series'
 import { SearchScreen } from './screens/Search'
 import { SettingsScreen } from './screens/Settings'
@@ -36,7 +41,7 @@ export default function App(props: AppProps) {
 }
 
 function Shell({ onPlay: onPlayProp }: AppProps) {
-  const { sync, update } = useAppData()
+  const { sync, update, history, historyReady } = useAppData()
   const [stack, setStack] = useState<View[]>([{ kind: 'home' }])
   const [query, setQuery] = useState('')
   const [submitTick, setSubmitTick] = useState(0)
@@ -48,6 +53,8 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const view = stack[stack.length - 1]
+  useNewEpisodeChecker(history, historyReady)
+  const newEp = useNewEpToast()
 
   const flash = useCallback((msg: string, opts?: FlashOpts) => {
     flashSeq.current += 1
@@ -83,6 +90,26 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
     if (onPlayProp) onPlayProp(r)
     else setPlayer(r)
   }, [onPlayProp])
+
+  /** "ดูเลย" on the new-episode toast: one series = resume it like the card picture, several = the ดูต่อ list. */
+  const goNewEp = useCallback(async (t: NewEpToast) => {
+    dismissNewEpToast(t.id)
+    if (t.targets.length !== 1) {
+      goRoot({ kind: 'home' })
+      requestHomeFilter('continue')
+      return
+    }
+    const { slug, seriesId } = t.targets[0]
+    const rec = history[slug]
+    if (!rec) return
+    try {
+      const d = peekSeries(seriesId) ?? (await fetchSeries(seriesId))
+      const r = resumeTarget(rec, d)
+      onPlay({ seriesId: d.id, slug: d.slug || slug, ep: r.ep, playId: epOf(d, r.ep)?.playId ?? 0, startPos: r.startPos })
+    } catch (err) {
+      flash(errorText(err))
+    }
+  }, [goRoot, history, onPlay, flash])
 
   // global keys: Ctrl+K and / (search), Alt+Left, mouse back button
   useEffect(() => {
@@ -200,6 +227,9 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
         onRetrySync={() => void window.a7.sync.pull()}
         flash={flashMsg}
         onDismissFlash={() => setFlashMsg(null)}
+        newEp={newEp}
+        onNewEpGo={(t) => void goNewEp(t)}
+        onNewEpClose={(t) => dismissNewEpToast(t.id)}
       />
     </NavCtx.Provider>
   )

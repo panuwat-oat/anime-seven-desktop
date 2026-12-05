@@ -268,6 +268,21 @@ mod tests {
         serde_json::from_str(s).unwrap()
     }
 
+    #[test]
+    fn finished_flag_is_kept_bumps_updated_and_can_be_cleared() {
+        let base = h(r#"{"a":{"ep":3,"watched":[1,2,3],"updated":10,"title":"A"}}"#);
+        let fin = update_record(&base, "a", j(r#"{"finished":true}"#).as_object().unwrap(), 20);
+        let r = fin.get("a").unwrap();
+        assert_eq!(r["finished"], Value::Bool(true));
+        assert_eq!(r["updated"], Value::from(20));
+        assert_eq!(r["title"], "A");
+        // the newer record wins a merge, so the flag syncs
+        assert_eq!(merge_hist(&base, &fin).get("a").unwrap()["finished"], Value::Bool(true));
+        let cleared = update_record(&fin, "a", j(r#"{"ep":4,"finished":false}"#).as_object().unwrap(), 30);
+        assert_eq!(cleared.get("a").unwrap()["finished"], Value::Bool(false));
+        assert_eq!(merge_hist(&fin, &cleared).get("a").unwrap()["finished"], Value::Bool(false));
+    }
+
     // ---- merge.test.js cases ----
 
     #[test]
