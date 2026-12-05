@@ -13,6 +13,10 @@ on:
       notes:
         description: "Release notes (Thai, multi-line OK); also shown by the in-app updater"
         required: true
+      dry_run:
+        description: "Test only: build and verify, no commit, no release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -108,6 +112,7 @@ jobs:
           path: bundles
           merge-multiple: true
       - name: Commit version bump
+        if: ${{ !inputs.dry_run }}
         run: |
           node tools/bump-version.mjs "$VER"
           git config user.name "github-actions[bot]"
@@ -132,6 +137,7 @@ jobs:
           rm bundles/*.sig
           ls -la bundles
       - name: Draft release
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
