@@ -18,6 +18,7 @@ import { ErrorBox, Pic } from '../components/Common'
 import { staggerIndex, setTransitionSource } from '../lib/motion'
 import { Menu, type MenuItem } from '../components/Menu'
 import { SkipDialog } from '../components/SkipDialog'
+import { emitEvent } from '../lib/events'
 
 /** The chip survives going to a series page and back (this screen is re-created every time). */
 let lastFilter: HomeFilter = 'continue'
@@ -172,13 +173,20 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
   /** "ดูจบทั้งเรื่องแล้ว" / undo: synced through the history record. */
   const setFinished = (item: FeedItem, entry: Entry, view: CardView, finished: boolean) => {
     void window.a7.history.progress(entry.slug, { finished })
+    emitEvent('finish_series', { slug: entry.slug, on: finished })
     if (!finished) return
     const name = item.title || view.title
     flash('ดูได้ในหัวข้อ "ดูจบแล้ว" ท้ายรายการ', {
       title: `ย้าย ${name} ไปดูจบแล้ว`,
       tone: 'ok',
       ms: 4000,
-      action: { label: 'เลิกทำ', run: () => void window.a7.history.progress(entry.slug, { finished: false }) }
+      action: {
+        label: 'เลิกทำ',
+        run: () => {
+          void window.a7.history.progress(entry.slug, { finished: false })
+          emitEvent('finish_series', { slug: entry.slug, on: false })
+        }
+      }
     })
   }
 

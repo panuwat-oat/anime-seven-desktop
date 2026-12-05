@@ -439,4 +439,70 @@ describe('PlayerController', () => {
     expect((a7.history.markWatched as ReturnType<typeof vi.fn>).mock.calls.every((x) => x[0] === 's')).toBe(true)
     c.destroy()
   })
+  describe('stats log', () => {
+    const logged = (a7: A7Api) => {
+      const evs: Array<Record<string, unknown>> = []
+      ;(a7 as unknown as { events: unknown }).events = { append: vi.fn(async (e: Record<string, unknown>) => { evs.push(e) }) }
+      return evs
+    }
+
+    it('play, 60 s watch chunk, pause, speed and ep_end', async () => {
+      const { a7 } = makeA7()
+      const evs = logged(a7)
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, props({ skip: { introEnd: 0, outroSkip: 0 } }))
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(evs.find((e) => e.type === 'play')).toEqual({ type: 'play', slug: 's', ep: 2, title: 'Swallowed Star มหาศึกล้างพิภพ', pos: 0 })
+      await vi.advanceTimersByTimeAsync(61_000)
+      const chunks = evs.filter((e) => e.type === 'watch')
+      expect(chunks).toEqual([{ type: 'watch', slug: 's', ep: 2, sec: 60, rate: 1.5 }])
+      c.togglePlay()
+      expect(evs.filter((e) => e.type === 'pause')).toEqual([{ type: 'pause', slug: 's', ep: 2, pos: 0 }])
+      // paused: nothing more is counted
+      const n = evs.length
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(evs.length).toBe(n)
+      c.setRate(2)
+      expect(evs.filter((e) => e.type === 'speed')).toEqual([{ type: 'speed', slug: 's', ep: 2, rate: 2 }])
+      c.setRate(2)
+      expect(evs.filter((e) => e.type === 'speed')).toHaveLength(1)
+      // crossing 90 %: ep_end once
+      eng.snap.pos = 1200
+      c.togglePlay()
+      await vi.advanceTimersByTimeAsync(11_000)
+      expect(evs.filter((e) => e.type === 'ep_end')).toEqual([{ type: 'ep_end', slug: 's', ep: 2, pct: 95 }])
+      c.destroy()
+    })
+
+    it('an automatic OP skip is skip_op (auto) and not a seek', async () => {
+      const { a7 } = makeA7()
+      const evs = logged(a7)
+      const eng = new FakeEngine()
+      const c = new PlayerController(a7, eng, props())
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      await vi.advanceTimersByTimeAsync(6500)
+      expect(eng.seeks).toEqual([140])
+      expect(evs.filter((e) => e.type === 'skip_op')).toEqual([{ type: 'skip_op', slug: 's', ep: 2, from: 0, to: 140, auto: true }])
+      expect(evs.some((e) => e.type === 'seek')).toBe(false)
+      // a user scrub of more than 5 s is a seek
+      eng.snap.pos = 150
+      c.seekBy(30)
+      c.seekBy(2)
+      expect(evs.filter((e) => e.type === 'seek')).toEqual([{ type: 'seek', slug: 's', ep: 2, from: 150, to: 180 }])
+      c.destroy()
+    })
+
+    it('the "ข้ามเลย" button is skip_op with auto = false', async () => {
+      const { a7 } = makeA7()
+      const evs = logged(a7)
+      const c = new PlayerController(a7, new FakeEngine(), props())
+      void c.start()
+      await vi.advanceTimersByTimeAsync(300)
+      c.triggerPillAction()
+      expect(evs.filter((e) => e.type === 'skip_op')).toEqual([{ type: 'skip_op', slug: 's', ep: 2, from: 0, to: 140, auto: false }])
+      c.destroy()
+    })
+  })
 })

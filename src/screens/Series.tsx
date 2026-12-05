@@ -20,6 +20,7 @@ import { ErrorBox, Pic } from '../components/Common'
 import { DlBadge } from '../components/DlBadge'
 import { Menu, type MenuItem } from '../components/Menu'
 import { SkipDialog } from '../components/SkipDialog'
+import { emitEvent } from '../lib/events'
 
 interface Tab { label: string; eps: Episode[] }
 
@@ -77,6 +78,8 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: FlashFn
   const [tabPick, setTabPick] = useState<number | null>(null)
   const [focusEp, setFocusEp] = useState<number | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
+  // stats log: the series page was opened
+  useEffect(() => emitEvent('open_series', { slug: d.slug, title: d.title }), [d.slug, d.title])
 
   // offline downloads ------------------------------------------------------------
   const downloadable = canDownload(d.slug) && !d.youtube

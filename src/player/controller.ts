@@ -11,6 +11,7 @@ import { cueAt, parseThumbVtt, type ThumbCue } from './vtt'
 import { videoIdOf } from './youtubeEngine'
 import { saveEpThumb } from '../lib/thumbs'
 import { clearsFinished } from '../lib/newEpisodes'
+import { WatchTracker } from '../lib/watchTracker'
 import type { A7Api, A7Error, Episode, HistRecord, ProgressPatch, VideoInfo } from '../shared-types'
 
 export type PlayerEpisode = Episode & {
@@ -156,6 +157,13 @@ export class PlayerController {
   private loadToken = 0
   private lastSaveAt = 0
   private endedHandled = false
+  /** ep_end is logged once per play. */
+  private epEndLogged = false
+  /** Stats log: wall-clock seconds actually playing. */
+  private tracker: WatchTracker
+  private onHidden = (): void => {
+    if (typeof document === 'undefined' || document.visibilityState === 'hidden') this.tracker.flush()
+  }
   private firstLoad = true
   private destroyed = false
   /** Language the user picked in the audio menu; re-applied to the next episode's stream. */
@@ -176,11 +184,26 @@ export class PlayerController {
   constructor(private a7: A7Api, private engine: PlayerEngine, props: PlayerProps) {
     this.props = props
     this.slug = props.slug
+    this.tracker = new WatchTracker((c) => this.log('watch', { ep: c.ep, sec: c.sec, rate: c.rate }))
     this.engine.onError = (msg) => {
       this.saveProgress()
       // FairyAnime files die at the source (playlist or segment 404): one clear message instead of the HTTP details
       this.fail(this.props.fairy ? FAIRY_GONE : msg)
     }
+  }
+
+  /** Stats log (fire and forget; a test double without `events` just skips it). */
+  private log(type: string, fields: Record<string, unknown> = {}): void {
+    try {
+      void this.a7.events?.append({ type, slug: this.slug, ...fields })?.catch(() => undefined)
+    } catch {
+      /* never break playback */
+    }
+  }
+
+  /** Log an event about the episode on screen. */
+  private logEp(type: string, fields: Record<string, unknown> = {}): void {
+    this.log(type, { ep: this.state.ep, ...fields })
   }
 
   // ------------------------------------------------------------ store
@@ -227,12 +250,21 @@ export class PlayerController {
     this.a7.history.get().then((h) => this.onHistory(h)).catch(() => undefined)
     this.unsubHistory = this.a7.onHistory((h) => this.onHistory(h))
     this.tickTimer = window.setInterval(() => this.tick(), TICK_MS)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onHidden)
+      window.addEventListener('pagehide', this.onHidden)
+    }
     void this.load(this.props.ep)
   }
 
   destroy(): void {
     if (this.destroyed) return
     this.saveProgress()
+    this.tracker.flush()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onHidden)
+      window.removeEventListener('pagehide', this.onHidden)
+    }
     this.destroyed = true
     window.clearInterval(this.tickTimer)
     window.clearInterval(this.upNextTimer)
@@ -257,8 +289,11 @@ export class PlayerController {
     const alive = () => !this.destroyed && token === this.loadToken
     this.cancelUpNext()
     this.cancelIntroCountdown()
+    this.tracker.flush()
+    this.tracker.gap()
     this.engine.stop()
     this.endedHandled = false
+    this.epEndLogged = false
     this.cues = []
     this.set({
       phase: 'loading', loadStep: 0, ep, errorText: '', pill: null, pos: 0, dur: 0, buffered: 0, playing: false,
@@ -463,6 +498,7 @@ export class PlayerController {
       if (this.state.loadStep === 2 && snap.ready) {
         this.engine.setRate(this.state.rate)
         this.set({ phase: 'ready' })
+        this.logEp('play', { title: this.props.title, pos: Math.floor(snap.pos) })
         this.prefetchNext()
       } else {
         return
@@ -473,6 +509,7 @@ export class PlayerController {
       pos: snap.pos, dur: snap.dur, buffered: snap.buffered, playing: snap.playing, buffering: snap.buffering,
       adShowing: snap.adShowing
     })
+    this.tracker.tick(performance.now(), snap.playing && !snap.buffering && !snap.adShowing, this.state.ep, this.state.rate)
     this.syncAudio()
     this.syncQuality(snap.buffering)
     if (snap.ended) {
@@ -535,12 +572,31 @@ export class PlayerController {
     if (s.pos / s.dur > 0.9) {
       extra.done = true
       this.writeWatched(ep)
+      this.logEpEnd(Math.floor((s.pos / s.dur) * 100))
     }
     this.writeProgress(ep, extra)
   }
 
+  /** ep_end: the episode crossed 90 % (same moment it counts as watched) or ended; once per play. */
+  private logEpEnd(pct: number): void {
+    if (this.epEndLogged) return
+    this.epEndLogged = true
+    this.logEp('ep_end', { pct: Math.min(100, pct) })
+  }
+
+  /** The ED was skipped (next episode started before the end): log it when playback really was in the ED. */
+  private logEdSkip(auto: boolean): void {
+    const s = this.engine.snapshot()
+    const out = this.state.outroSkip
+    if (s.dur > 0 && out > 0 && s.pos >= s.dur - out - 1 && s.pos < s.dur - 2) {
+      this.logEp('skip_ed', { from: Math.floor(s.pos), to: Math.floor(s.dur), auto })
+    }
+  }
+
   private onEnded(): void {
     const ep = this.state.ep
+    this.tracker.flush()
+    this.logEpEnd(100)
     this.writeWatched(ep)
     this.writeProgress(ep, { done: true })
     if (this.skip.onEnded().kind === 'NextEpisode') this.startCountdown()
@@ -572,6 +628,7 @@ export class PlayerController {
       if (f >= 1) {
         window.clearInterval(this.upNextTimer)
         this.upNextTimer = undefined
+        this.logEdSkip(true)
         this.switchTo(n, true)
       }
     }
@@ -589,7 +646,10 @@ export class PlayerController {
   /** "เล่นเลย" */
   playUpNextNow(): void {
     const n = this.state.upNext?.ep
-    if (n != null) this.switchTo(n, true)
+    if (n != null) {
+      this.logEdSkip(false)
+      this.switchTo(n, true)
+    }
   }
 
   switchTo(ep: number, auto = false): void {
@@ -616,15 +676,20 @@ export class PlayerController {
       this.engine.pause()
       this.set({ playing: false, buffering: false })
       this.saveProgress()
+      this.tracker.flush()
+      this.logEp('pause', { pos: Math.floor(s.pos) })
     } else {
       this.engine.play()
       this.set({ playing: true })
     }
   }
 
-  seekTo(sec: number): void {
+  /** `log` = false for jumps the player makes itself (OP skip is logged as skip_op). */
+  seekTo(sec: number, log = true): void {
     const dur = this.state.dur
     const t = dur > 0 ? Math.min(dur, Math.max(0, sec)) : Math.max(0, sec)
+    const from = this.engine.snapshot().pos
+    if (log && Math.abs(t - from) > 5) this.logEp('seek', { from: Math.floor(from), to: Math.floor(t) })
     this.engine.seek(t)
     this.set({ pos: t })
   }
@@ -635,6 +700,10 @@ export class PlayerController {
 
   setRate(r: number): void {
     const rate = Math.min(3, Math.max(0.25, Math.round(r * 100) / 100))
+    if (rate !== this.state.rate) {
+      this.tracker.flush()
+      this.logEp('speed', { rate })
+    }
     this.engine.setRate(rate)
     this.set({ rate })
     void this.a7.settings.set({ rate })
@@ -756,7 +825,7 @@ export class PlayerController {
     const a = p.action
     if (!a) return
     if (a.kind === 'skipIntro') {
-      this.skipIntroNow(a.toSec)
+      this.skipIntroNow(a.toSec, false)
     } else if (a.kind === 'keepIntro') {
       // "ดู OP": stop the countdown, leave a skip button up until the OP ends
       this.cancelIntroCountdown()
@@ -769,7 +838,7 @@ export class PlayerController {
     const p = this.state.pill
     if (!p?.action) return false
     // Enter during the OP countdown = skip now (the button itself is "ดู OP")
-    if (p.action.kind === 'keepIntro') this.skipIntroNow(p.action.toSec)
+    if (p.action.kind === 'keepIntro') this.skipIntroNow(p.action.toSec, false)
     else this.onPillAction(p)
     return true
   }
@@ -802,7 +871,7 @@ export class PlayerController {
       }
       left -= 1
       if (left > 0) this.set({ pill: { id, text: `ข้าม OP ใน ${left} วิ`, action } })
-      else this.skipIntroNow(toSec)
+      else this.skipIntroNow(toSec, true)
     }, 1000)
   }
 
@@ -812,13 +881,14 @@ export class PlayerController {
   }
 
   /** Jump past the OP (countdown ran out / button / Enter). No jump if playback already left the OP. */
-  private skipIntroNow(toSec: number): void {
+  private skipIntroNow(toSec: number, auto: boolean): void {
     this.cancelIntroCountdown()
     if (this.state.pos >= toSec - 1) {
       if (this.state.pill?.action) this.set({ pill: null })
       return
     }
-    this.seekTo(toSec)
+    this.logEp('skip_op', { from: Math.floor(this.state.pos), to: Math.floor(toSec), auto })
+    this.seekTo(toSec, false)
     this.showPill(`ข้าม OP → ${formatTime(toSec)}`, undefined, 2000)
   }
 

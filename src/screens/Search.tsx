@@ -8,6 +8,7 @@ import { errorKind, errorText } from '../lib/format'
 import { searchRow, stepRow } from '../lib/rows'
 import { peekSeries } from '../lib/seriesCache'
 import { ErrorBox, Pic, SectionHeader } from '../components/Common'
+import { emitSearch } from '../lib/events'
 
 type Filter = 'all' | 'dub' | 'sub' | 'finished'
 const FILTERS: { id: Filter; label: string }[] = [
@@ -34,7 +35,8 @@ export function SearchScreen() {
   const [slow, setSlow] = useState(false)
   const seq = useRef(0)
 
-  const run = useCallback((query: string) => {
+  /** `explicit` = Enter on the search box: that one goes into the stats log (typing alone does not). */
+  const run = useCallback((query: string, explicit = false) => {
     const my = ++seq.current
     if (!query) {
       setState({ kind: 'idle' })
@@ -43,7 +45,11 @@ export function SearchScreen() {
     setState({ kind: 'loading', since: Date.now() })
     window.a7
       .search(query)
-      .then((cards) => my === seq.current && setState({ kind: 'done', cards }))
+      .then((cards) => {
+        if (my !== seq.current) return
+        setState({ kind: 'done', cards })
+        if (explicit) emitSearch(query, cards.length)
+      })
       .catch((e) => {
         if (my !== seq.current) return
         const blocked = errorKind(e) === 'Blocked'
@@ -66,7 +72,7 @@ export function SearchScreen() {
   useEffect(() => {
     if (nav.submitTick !== lastTick.current) {
       lastTick.current = nav.submitTick
-      run(q)
+      run(q, true)
     }
   }, [nav.submitTick, q, run])
 
@@ -84,7 +90,11 @@ export function SearchScreen() {
   }, [])
   useEffect(loadIdle, [loadIdle])
 
-  const open = (c: SeriesCard) => nav.push({ kind: 'series', id: c.id })
+  const open = (c: SeriesCard) => {
+    // opening a result also counts as a search (skipped when the same query was just logged)
+    if (q) emitSearch(q, state.kind === 'done' ? state.cards.length : 0)
+    nav.push({ kind: 'series', id: c.id })
+  }
   const { history } = useAppData()
   const bySeries = useMemo(() => {
     const m = new Map<number, Entry>()

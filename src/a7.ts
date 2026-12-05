@@ -7,6 +7,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { relaunch } from '@tauri-apps/plugin-process'
 import type {
   A7Api,
+  A7Event,
   A7Error,
   ConnectResult,
   DlEnqueueResult,
@@ -14,6 +15,8 @@ import type {
   DlSettings,
   DlStatus,
   DlUsage,
+  EventsInfo,
+  GenreCacheEntry,
   History,
   MediaKey,
   ProgressPatch,
@@ -121,6 +124,18 @@ export const a7: A7Api & A7Extra = {
   onMediaKey: (cb) => on<MediaKey>('mediakey', cb),
   onMini: (cb) => on<boolean>('mini', cb),
   appVersion: () => __APP_VERSION__,
+  events: {
+    append: (ev) => call<void>('events_append', { ev }),
+    all: () => call<A7Event[]>('events_all'),
+    info: () => call<EventsInfo>('events_info'),
+    clear: () => call<void>('events_clear'),
+    sync: () => call<void>('events_sync')
+  },
+  genres: {
+    cache: () => call<Record<string, GenreCacheEntry>>('genres_cache'),
+    fetch: (items) => call<Record<string, GenreCacheEntry>>('genres_fetch', { items })
+  },
+  exportSave: (name, content) => call<string | null>('export_save', { name, content }),
   dl: {
     list: () => call<Record<string, DlStatus>>('dl_list'),
     enqueue: (items) => call<DlEnqueueResult>('dl_enqueue', { items }),

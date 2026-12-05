@@ -226,6 +226,35 @@ export interface ConnectResult {
   seriesCount: number
 }
 
+/** One line of the stats log (docs/stats/SPEC.md). Unknown fields are kept. */
+export interface A7Event {
+  id: string
+  t: number
+  dev?: string
+  type: string
+  [k: string]: unknown
+}
+
+export interface EventsInfo {
+  dev: string
+  /** The "เก็บสถิติการดู" switch. */
+  collect: boolean
+  count: number
+  /** `t` of the first event (null = empty). */
+  since: number | null
+  dirty: boolean
+  /** Events gist id; null = events sync off / not created yet. */
+  gistId: string | null
+  syncOn: boolean
+}
+
+export interface GenreCacheEntry {
+  /** AniList genre names; empty = AniList does not know the title. */
+  genres: string[]
+  id: number | null
+  t: number
+}
+
 export interface A7Api {
   home(): Promise<SeriesCard[]>
   series(id: number): Promise<SeriesDetail>
@@ -277,6 +306,24 @@ export interface A7Api {
   }
   onMediaKey(cb: (k: MediaKey) => void): () => void
   appVersion(): string
+  /** Stats log (optional so test doubles can leave it out; every caller tolerates its absence). */
+  events?: {
+    /** `{type, ...fields}`; the backend adds id / t / dev and drops it while collection is off. */
+    append(ev: { type: string; [k: string]: unknown }): Promise<void>
+    all(): Promise<A7Event[]>
+    info(): Promise<EventsInfo>
+    /** "ลบสถิติทั้งหมด" */
+    clear(): Promise<void>
+    /** Pull + push the events gist now. */
+    sync(): Promise<void>
+  }
+  /** AniList genre lookup (cached on this device). `q` = cleaned search title. */
+  genres?: {
+    cache(): Promise<Record<string, GenreCacheEntry>>
+    fetch(items: { slug: string; q: string }[]): Promise<Record<string, GenreCacheEntry>>
+  }
+  /** Save dialog + write a text file; returns the path, null when cancelled. */
+  exportSave?(name: string, content: string): Promise<string | null>
   /** Offline downloads (docs/offline-download.md). Keys are `"<slug>#<ep>"`. */
   dl: {
     list(): Promise<Record<string, DlStatus>>
