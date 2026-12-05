@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "series": [
+    {
+      "key": "visionquest",
+      "title": "VISIONQUEST (2026) วิกฤตวิชั่น",
+      "poster": "https://www.123-hdr.com/wp-content/uploads/2026/10/VISIONQUEST-2026-วิกฤตวิชั่น.jpg",
+      "url": "https://www.123-hdr.com/visionquest",
+      "description": "วิชั่นฟื้นคืนชีพในร่าง White Vision ได้ความทรงจำครบแต่ว่างเปล่าไร้จิตวิญญาณ ต้องหลบซ่อนตัวและออกตามหาว่าตัวเองคือใคร",
+      "introEnd": 0,
+      "outroSkip": 0
+    }
+  ]
+}

@@ -153,7 +153,7 @@ export function HomeScreen({ flash }: { flash: FlashFn }) {
     try {
       const d = peekSeries(entry.seriesId) ?? (await fetchSeries(entry.seriesId))
       const ep = epOf(d, resumeTarget(entry.record, d).ep)
-      if (!ep || !(d.fourhd || d.fairy || ep.playId > 0)) {
+      if (!ep || !(d.fourhd || d.fairy || d.hdr || ep.playId > 0)) {
         flash('ตอนนี้ยังไม่มีลิงก์ให้โหลด')
         return
       }

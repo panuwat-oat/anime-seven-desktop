@@ -133,7 +133,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: FlashFn
 
   const play = (e: Episode) => {
     if (!guardOffline(e, numOf(e))) return
-    if (!d.youtube && !d.fourhd && !d.fairy && !e.playId) {
+    if (!d.youtube && !d.fourhd && !d.fairy && !d.hdr && !e.playId) {
       flash('ตอนนี้ยังไม่มีลิงก์ให้เล่น')
       return
     }
@@ -156,7 +156,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: FlashFn
   const itemOf = (e: Episode): DlItem => ({
     slug: d.slug, ep: e.ep, playId: e.playId, url: e.url, seriesId: d.id, seriesTitle: d.title, poster: d.posterUrl
   })
-  const canQueue = (e: Episode) => d.fourhd || d.fairy || e.playId > 0
+  const canQueue = (e: Episode) => d.fourhd || d.fairy || !!d.hdr || e.playId > 0
 
   const enqueue = async (eps: Episode[]): Promise<boolean> => {
     const list = eps.filter(canQueue)
@@ -490,7 +490,7 @@ function SeriesBody({ detail: d, flash }: { detail: SeriesDetail; flash: FlashFn
           {shown.map((e, i) => {
             const isCur = e.ep === curEp
             const seen = watched.has(e.ep) && !isCur
-            const isNew = !d.youtube && !d.fourhd && !d.fairy && e.ep === lastEp && !watched.has(e.ep) && !isCur
+            const isNew = !d.youtube && !d.fourhd && !d.fairy && !d.hdr && e.ep === lastEp && !watched.has(e.ep) && !isCur
             const st = statusOf(e.ep)
             const mark = markOf(st)
             const num = numOf(e)

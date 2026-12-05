@@ -4,7 +4,7 @@
  */
 import type { DlMap } from './downloads'
 import { dlKey, markOf, parseDlKey } from './downloads'
-import { epOf, isCatalogSlug, isFairySlug, isHdSlug, isYtSlug, posterFor, ytSlug, ytThumb, type Entry } from './entries'
+import { epOf, isCatalogSlug, isFairySlug, isHdSlug, isHdrSlug, isYtSlug, posterFor, ytSlug, ytThumb, type Entry } from './entries'
 import { fmtTime } from './format'
 import { epName, progressOf, resumeTarget } from './resume'
 import { getEpThumb } from './thumbs'
@@ -145,6 +145,7 @@ export function sourceLabel(slug: string, d?: SeriesDetail | null): string {
   if (isYtSlug(slug)) return d?.channel ? `YouTube · ${d.channel}` : 'YouTube'
   if (isFairySlug(slug)) return 'FairyAnime'
   if (isHdSlug(slug)) return '4hd.me'
+  if (isHdrSlug(slug)) return '123-HD'
   return 'anime-seven'
 }
 
@@ -172,6 +173,7 @@ export function cardView(item: FeedItem, d: SeriesDetail | null | undefined, dl:
     if (item.held !== undefined) tail = `โหลดไว้ ${item.held} ตอน`
     else if (item.web) tail = item.card?.episodeRangeText || 'ใหม่ในเว็บ'
     else if (isHdSlug(item.slug)) tail = d ? `${d.seasons.length} ซีซั่น · พากย์ไทย` : 'พากย์ไทย'
+    else if (isHdrSlug(item.slug)) tail = d ? `${d.episodes.length} ตอน · พากย์ไทย` : 'พากย์ไทย'
     else tail = item.card?.episodeRangeText || 'พากย์ไทย'
     return { title: seriesTitle, poster: item.poster ?? d?.posterUrl ?? undefined, progress: 0, sub: `${head} · ${tail}`, ep: null, downloaded: false }
   }

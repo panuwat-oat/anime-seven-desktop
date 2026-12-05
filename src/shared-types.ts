@@ -13,7 +13,7 @@ export interface SeriesCard {
   episodeRangeText: string
   /** true for entries from the YouTube catalog. */
   youtube?: boolean
-  /** History slug of a catalog entry (`yt-<key>` / `4hd-<key>` / `fa-<key>`). */
+  /** History slug of a catalog entry (`yt-<key>` / `4hd-<key>` / `hdr-<key>` / `fa-<key>`). */
   slug?: string
 }
 
@@ -59,7 +59,9 @@ export interface SeriesDetail {
   fourhd?: boolean
   /** FairyAnime series (Thai dub, ids 3_000_000+): episode `url` is the fairyanime.net watch page, resolved by `videoFairy`; playId = 0. */
   fairy?: boolean
-  /** 4hd only: the show page URL (history seriesUrl). */
+  /** 123-hdr.com series / movie (Thai dub or sub, ids 4_000_000+): episode `url` is the 123-hdr.com page, resolved by `videoHdr`; playId = 0. */
+  hdr?: boolean
+  /** 4hd / 123-HD only: the show page URL (history seriesUrl). */
   sourceUrl?: string
   /** Default (introEnd, outroSkip) for catalog series (YouTube / 4hd). */
   defaultSkip?: [number, number]
@@ -77,6 +79,10 @@ export interface VideoInfo {
   src: string
   poster?: string
   previewVtt?: string
+  /** 123-HD only: label of the server in use (`พากย์ไทย` / `ซับไทย`). */
+  audio?: string
+  /** 123-HD only: labels of every server of the episode (dub first); the dub/sub chip shows with 2+. */
+  audios?: string[]
 }
 
 export type ErrorKind = 'NotFound' | 'Blocked' | 'Network' | 'Parse'
@@ -260,11 +266,13 @@ export interface A7Api {
   series(id: number): Promise<SeriesDetail>
   search(q: string): Promise<SeriesCard[]>
   ytCatalog(): Promise<SeriesCard[]>
-  /** 4hd.me catalog cards (ids 2_000_000+, slug `4hd-<key>`, url = show page). */
+  /** The Western row: 4hd.me cards (ids 2_000_000+, slug `4hd-<key>`) then 123-HD cards (ids 4_000_000+, slug `hdr-<key>`); url = show page. */
   hdCatalog(): Promise<SeriesCard[]>
   video(playId: number): Promise<VideoInfo>
   /** 4hd episode by its 4hd.me page URL; the link is resolved fresh each call (token bound to the UA, ~3 h). */
   video4hd(url: string): Promise<VideoInfo>
+  /** 123-HD episode by its 123-hdr.com page URL; resolved fresh each call. `audio` = the server label used. Fails with "หาลิงก์ตัวเล่นจาก 123-HD ไม่เจอ (เว็บอาจเปลี่ยน)". */
+  videoHdr(url: string, preferred?: string): Promise<VideoInfo>
   /** FairyAnime catalog cards (ids 3_000_000+, slug `fa-<key>`, url = first watch page). */
   fairyCatalog(): Promise<SeriesCard[]>
   /** FairyAnime episode by its watch-page URL; resolved fresh each call. Fails with "ไฟล์วิดีโอตอนนี้หายจากต้นทางแล้ว" when the file is gone. */

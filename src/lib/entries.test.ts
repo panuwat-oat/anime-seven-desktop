@@ -35,3 +35,15 @@ describe('4hd history entries', () => {
     expect(lone.seriesId).toBeNull()
   })
 })
+
+describe('123-HD history entries', () => {
+  const hr = { id: 4000000, url: 'https://www.123-hdr.com/visionquest', title: 'VISIONQUEST', fullTitle: '', posterUrl: 'https://www.123-hdr.com/p.jpg', dub: true, sub: false, episodeRangeText: '', slug: 'hdr-visionquest' } as SeriesCard
+  it('maps a hdr-* slug to its catalog id whatever seriesUrl says, and uses the catalog poster', () => {
+    const h = { 'hdr-visionquest': { title: 'VISIONQUEST', ep: 2, seriesUrl: hr.url, updated: 2 }, 'yt-dr-stone': { ep: 1, updated: 1 } }
+    const entries = buildEntries(h, [card, hr])
+    expect(entries.map((e) => [e.slug, e.seriesId])).toEqual([['hdr-visionquest', 4000000], ['yt-dr-stone', 1000000]])
+    expect(posterFor(entries[0], undefined, [card, hr])).toBe('https://www.123-hdr.com/p.jpg')
+    const [lone] = buildEntries({ 'hdr-x': { seriesUrl: 'https://www.anime-seven.com/3113/', updated: 1 } }, [card, hr])
+    expect(lone.seriesId).toBeNull()
+  })
+})

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fairy-catalog"
+description = "Enables the fairy_catalog command without any pre-configured scope."
+commands.allow = ["fairy_catalog"]
+
+[[permission]]
+identifier = "deny-fairy-catalog"
+description = "Denies the fairy_catalog command without any pre-configured scope."
+commands.deny = ["fairy_catalog"]

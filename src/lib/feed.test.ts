@@ -8,6 +8,7 @@ const card = (o: Partial<SeriesCard>): SeriesCard => ({ id: 1, url: '', title: '
 const YT = card({ id: 1000000, url: 'yt://dr-stone', title: 'Dr. STONE', slug: 'yt-dr-stone', youtube: true, episodeRangeText: 'ตอนที่ 1-96' })
 const FA = card({ id: 3000001, url: 'https://fairyanime.net/watch/1.html', title: 'Tokyo Revengers', slug: 'fa-tokyo-revengers' })
 const HD = card({ id: 2000001, url: 'https://4hd.me/the-mentalist/', title: 'The Mentalist', slug: '4hd-the-mentalist' })
+const HR = card({ id: 4000000, url: 'https://www.123-hdr.com/visionquest', title: 'VISIONQUEST', slug: 'hdr-visionquest' })
 const WEB1 = card({ id: 3113, title: 'Swallowed Star', episodeRangeText: 'ตอนที่ 245' })
 const WEB2 = card({ id: 777, title: 'SANDA', episodeRangeText: 'ตอนที่ 8' })
 
@@ -143,6 +144,11 @@ describe('cardView', () => {
     expect(v.thumb).toBeUndefined()
     expect(v.poster).toBe('http://p/1.jpg')
     expect(v.sub).toBe('4hd.me · พากย์ไทย')
+    // 123-HD shares the Western row; its label and episode count (no seasons)
+    const hr = buildFeed('series', input({ hd: [HD, HR] }))
+    expect(hr.map((i) => i.key)).toEqual(['4hd-the-mentalist', 'hdr-visionquest'])
+    expect(cardView(hr[1], undefined, {}, [HD, HR], now).sub).toBe('123-HD · พากย์ไทย')
+    expect(cardView(hr[1], { episodes: [{}, {}, {}], seasons: [] } as unknown as SeriesDetail, {}, [HD, HR], now).sub).toBe('123-HD · 3 ตอน · พากย์ไทย')
     const web = buildFeed('all', input()).find((i) => i.web)!
     expect(cardView(web, undefined, {}, [], now).sub).toBe('anime-seven · ตอนที่ 8')
   })

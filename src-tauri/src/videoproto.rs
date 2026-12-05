@@ -43,7 +43,7 @@ pub fn is_segment_path(path: &str) -> bool {
 
 /// Only these hosts are ever proxied.
 pub fn is_allowed_host(host: &str) -> bool {
-    host == "animenani.com" || host.ends_with(".animenani.com") || is_plasma_host(host) || is_fairy_host(host)
+    host == "animenani.com" || host.ends_with(".animenani.com") || is_plasma_host(host) || is_fairy_host(host) || crate::hdr::is_hdr_host(host)
 }
 
 /// FairyAnime HLS hosts: the playlists on `*.tonytonychopper.{net,com}` and the plain-TS segment hosts
@@ -110,6 +110,8 @@ fn resolve_to_proto(reference: &str, base: &str) -> String {
 
 /// Rewrite every URI line and every URI="..." attribute of an HLS playlist so it goes through a7v.
 pub fn rewrite_m3u8(text: &str, base_url: &str) -> String {
+    // 123-HD media playlists name their (rotating) segment hosts: remember them so the lines below get proxied
+    crate::hdr::learn_hosts(base_url, text);
     text.lines()
         .map(|line| {
             let t = line.trim();
@@ -183,11 +185,12 @@ fn fail(status: u16, msg: &str) -> ProxyResponse {
     ProxyResponse { status, headers: cors(vec![("content-type", "text/plain; charset=utf-8".into())]), body: msg.as_bytes().to_vec() }
 }
 
-/// True for anime-seven segments (`/o/<oid>/s/<x>.webp` on animenani.com): they carry the fake PNG header.
+/// True for segments that carry a fake image header in front of the MPEG-TS: anime-seven (`/o/<oid>/s/<x>.webp` on
+/// animenani.com, PNG) and 123-HD (`/file/hls<N>/<hash>_1080/<hash>-<i>.webp` on rotating hosts, a 42-byte RIFF/WEBP).
 /// plasmacdn / FairyAnime segments are plain TS and go through as-is.
 pub fn is_png_segment(u: &Url) -> bool {
     let host = u.host_str().unwrap_or("");
-    !is_plasma_host(host) && !is_fairy_host(host) && is_segment_path(u.path())
+    !is_plasma_host(host) && !is_fairy_host(host) && (is_segment_path(u.path()) || (crate::hdr::is_segment_path(u.path()) && crate::hdr::is_hdr_host(host)))
 }
 
 /// GET request for an upstream media URL with the headers each source needs. Shared by the proxy and the
@@ -197,7 +200,8 @@ pub fn upstream_request(net: &Net, u: &Url) -> reqwest::RequestBuilder {
     let rb = net.client.get(u.as_str());
     if is_plasma_host(host) {
         rb.header("User-Agent", FOURHD_UA)
-    } else if is_fairy_host(host) {
+    } else if is_fairy_host(host) || crate::hdr::is_hdr_host(host) {
+        // FairyAnime and 123-HD (main.24playerhd.com + its segment hosts): no Referer needed
         rb.header("User-Agent", net.ua()).header("Accept", "*/*")
     } else {
         rb.header("User-Agent", net.ua()).header("Referer", VIDEO_REFERER).header("Origin", VIDEO_ORIGIN)
@@ -288,6 +292,7 @@ pub async fn handle_with(
             };
         }
         if is_playlist(&raw) {
+            let raw = crate::hdr::clean_upstream(&u, raw);
             let text = rewrite_m3u8(&String::from_utf8_lossy(&raw), &target);
             return ProxyResponse {
                 status: 200,
@@ -331,6 +336,42 @@ mod tests {
         assert_eq!(stripped.len(), b.len() - 6455);
         assert_eq!(stripped[0], 0x47);
         assert_eq!(stripped[188], 0x47);
+    }
+
+    #[test]
+    fn hdr_webp_segment_fixture_starts_at_42() {
+        let b = fx("hdr-segment-head.bin");
+        assert_eq!(&b[..4], b"RIFF");
+        assert_eq!(&b[8..12], b"WEBP");
+        assert_eq!(find_ts_start(&b), Some(42));
+        let stripped = strip_png_header(b.clone()).unwrap();
+        assert_eq!(stripped.len(), b.len() - 42);
+        assert_eq!((stripped[0], stripped[188]), (0x47, 0x47));
+    }
+
+    #[test]
+    fn hdr_segments_are_stripped_only_on_known_hosts_and_shape() {
+        let _g = crate::hdr::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::hdr::forget_hosts();
+        let seg = "https://www.life26092026.online/file/hls13/290855f2d010ae48b814c7f087d7bda0_1080/290855f2d010ae48b814c7f087d7bda0-0.webp?s=m13";
+        // host not learned yet: not allowed, not stripped
+        assert!(!is_allowed_host("www.life26092026.online") && !is_png_segment(&Url::parse(seg).unwrap()));
+        assert_eq!(from_proto_path("/www.life26092026.online/file/hls13/x_1080/x-0.webp", Some("s=m13")), None);
+        let media = String::from_utf8(fx("hdr-media-server1.m3u8")).unwrap();
+        let r = rewrite_m3u8(&media, "https://main.24playerhd.com/m3u8/46291ed40b25057fafd11ac5/46291ed40b25057fafd11ac5438.m3u8");
+        let segs: Vec<_> = r.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
+        assert_eq!(segs.len(), 542);
+        assert!(segs.iter().all(|l| l.starts_with("http://a7v.localhost/www.life26092026.online/file/hls13/")), "{:?}", segs.first());
+        assert!(segs[0].ends_with("-0.webp?s=m13"));
+        // now allowed + stripped, and the proxy path maps back to the https upstream
+        assert!(is_png_segment(&Url::parse(seg).unwrap()));
+        let u = Url::parse(segs[0]).unwrap();
+        assert_eq!(from_proto_path(u.path(), u.query()).as_deref(), Some(seg));
+        // same path on a host that is not 24playerhd-learned stays untouched
+        assert!(!is_png_segment(&Url::parse("https://evil.example/file/hls13/a_1080/a-0.webp").unwrap()));
+        // the anime-seven shape is still stripped
+        assert!(is_png_segment(&Url::parse("https://cat.animenani.com/o/oid/s/9.webp").unwrap()));
+        crate::hdr::forget_hosts();
     }
 
     #[test]

@@ -98,7 +98,7 @@ export function PlayerView({ req, mini, onExit }: { req: PlayRequest; mini: bool
         seriesId={detail.id}
         slug={req.slug}
         title={detail.title}
-        subtitle={detail.youtube ? 'พากย์ไทย (YouTube)' : detail.fairy ? 'พากย์ไทย (FairyAnime)' : detail.fourhd ? 'พากย์ไทย (4hd.me)' : detail.dub ? 'พากย์ไทย' : detail.sub ? 'ซับไทย' : undefined}
+        subtitle={detail.youtube ? 'พากย์ไทย (YouTube)' : detail.fairy ? 'พากย์ไทย (FairyAnime)' : detail.fourhd ? 'พากย์ไทย (4hd.me)' : detail.hdr ? '123-HD' : detail.dub ? 'พากย์ไทย' : detail.sub ? 'ซับไทย' : undefined}
         episodes={detail.episodes as PlayerEpisode[]}
         ep={ep}
         startPos={req.startPos}
@@ -106,6 +106,7 @@ export function PlayerView({ req, mini, onExit }: { req: PlayRequest; mini: bool
         youtube={detail.youtube}
         fourHd={detail.fourhd}
         fairy={detail.fairy}
+        hdr={detail.hdr}
         seriesUrl={detail.sourceUrl}
         seriesPoster={detail.posterUrl || undefined}
         onOpenSeries={() => leaveTo({ view: { kind: 'series', id: detail.id } })}

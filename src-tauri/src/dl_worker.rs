@@ -112,7 +112,8 @@ pub async fn fetch_upstream(net: &Net, u: &Url) -> Result<Vec<u8>, FetchErr> {
                     continue;
                 }
                 match r.bytes().await {
-                    Ok(b) => return Ok(b.to_vec()),
+                    // 123-HD's malformed master is cleaned here so the stored copy is already well-formed
+                    Ok(b) => return Ok(crate::hdr::clean_upstream(u, b.to_vec())),
                     Err(e) => last = e.to_string(),
                 }
             }
@@ -165,7 +166,10 @@ where
         return Err(FetchErr::Net("not a playlist".into()));
     }
     put(store, key, u.as_str(), &raw)?; // raw, NOT rewritten
-    Ok((String::from_utf8_lossy(&raw).into_owned(), raw.len()))
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    // 123-HD segment hosts rotate: a 24playerhd playlist names them, they must pass `check_url` before the segments do
+    crate::hdr::learn_hosts(u.as_str(), &text);
+    Ok((text, raw.len()))
 }
 
 async fn one_segment<F, Fut>(store: &DlStore, key: &str, fetch: &F, cancel: &Cancel, u: &Url) -> Result<u64, FetchErr>
@@ -735,6 +739,12 @@ impl DlManager {
         if slug.starts_with("fa-") {
             return self.client.fairy_source(&e.url).await.map_err(from_a7);
         }
+        if slug.starts_with("hdr-") {
+            if !crate::hdr::is_episode_url(&e.url) {
+                return Err(FetchErr::Gone);
+            }
+            return self.client.hdr_source(&e.url, None).await.map(|m| m.url).map_err(from_a7);
+        }
         if e.play_id <= 0 {
             return Err(FetchErr::Gone);
         }
@@ -842,10 +852,13 @@ impl DlManager {
         }
     }
 
-    /// Series id for a history record: anime-seven from its url, 4hd / FairyAnime from the catalog slug.
+    /// Series id for a history record: anime-seven from its url, 4hd / 123-HD / FairyAnime from the catalog slug.
     fn series_id_for(&self, slug: &str, r: &serde_json::Map<String, Value>) -> Option<i64> {
         if slug.starts_with("4hd-") {
             return self.client.hd.cards().iter().find(|c| c.slug.as_deref() == Some(slug)).map(|c| c.id);
+        }
+        if slug.starts_with("hdr-") {
+            return self.client.hdr.cards().iter().find(|c| c.slug.as_deref() == Some(slug)).map(|c| c.id);
         }
         if slug.starts_with("fa-") {
             return self.client.fa.cards().iter().find(|c| c.slug.as_deref() == Some(slug)).map(|c| c.id);
@@ -1112,6 +1125,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hdr_download_learns_segment_host_strips_webp_and_keys_by_path() {
+        let _g = crate::hdr::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::hdr::forget_hosts();
+        let dir = tmpdir("hdr");
+        let store = DlStore::open(dir.clone());
+        store.insert("hdr-x#2", DlEntry::default());
+        let master = "https://main.24playerhd.com/newplaylist/abc/abc.m3u8";
+        let malformed = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=480x360\r\n/m3u8/abc/abc168.m3u8\r\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080\r\n/m3u8/abc/abc438.m3u8#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=480x360\r\n/m3u8/abc/abc168.m3u8\r\n";
+        let seg = |host: &str, i: usize| format!("https://{host}/file/hls3/h_1080/h-{i}.webp?s=m1");
+        let site = move |u: Url| {
+            let seg_host = "www.rotating-host.example";
+            Box::pin(async move {
+                let body = match u.path() {
+                    "/newplaylist/abc/abc.m3u8" => malformed.as_bytes().to_vec(),
+                    "/m3u8/abc/abc438.m3u8" => {
+                        format!("#EXTM3U\n#EXTINF:5,\n{}\n#EXTINF:5,\n{}\n#EXT-X-ENDLIST\n", seg(seg_host, 0), seg(seg_host, 1)).into_bytes()
+                    }
+                    p if p.starts_with("/file/hls3/h_1080/") => {
+                        // fake 42-byte RIFF/WEBP header + TS
+                        let mut v = b"RIFF".to_vec();
+                        v.extend([0x22u8, 0, 0, 0]);
+                        v.extend(b"WEBPVP8 ");
+                        v.resize(42, 0);
+                        v.extend(ts(0));
+                        v
+                    }
+                    _ => return Err(FetchErr::Gone),
+                };
+                // the real fetch_upstream cleans the 123-HD master the same way
+                Ok(crate::hdr::clean_upstream(&u, body))
+            }) as std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>, FetchErr>> + Send>>
+        };
+        // the host is unknown before the media playlist is read
+        assert!(!is_allowed_host("www.rotating-host.example"));
+        run_download(&store, "hdr-x#2", master, site, &Cancel::new(), &|_| {}).await.unwrap();
+        assert!(is_allowed_host("www.rotating-host.example"));
+        let e = store.get("hdr-x#2").unwrap();
+        // master + 1080p playlist + 2 segments; the 360p variant was never fetched
+        assert_eq!(e.files.len(), 4, "{:?}", e.files);
+        // stored master is the cleaned one: two variants, one #EXTM3U
+        let m = String::from_utf8(store.read_file_sync(&store_key(master)).unwrap()).unwrap();
+        assert!(m.starts_with("#EXTM3U\n") && m.matches("#EXTM3U").count() == 1 && m.matches("STREAM-INF").count() == 2, "{m}");
+        // segments: stripped, keyed by path only (no host, no query)
+        assert_eq!(store_key("https://other-host.example/file/hls3/h_1080/h-0.webp?s=zz"), "hdr:/file/hls3/h_1080/h-0.webp");
+        let s0 = store.read_file_sync(&store_key("https://www.rotating-host.example/file/hls3/h_1080/h-0.webp?s=m1")).unwrap();
+        assert_eq!(s0, ts(0));
+        // a later episode run on ANOTHER host finds them by path
+        assert_eq!(store.file_len(&store_key("https://www.moon.example/file/hls3/h_1080/h-1.webp")), Some(188 * 8));
+        let _ = std::fs::remove_dir_all(dir);
+        crate::hdr::forget_hosts();
+    }
+
+    #[tokio::test]
     async fn rejects_foreign_hosts() {
         let store = DlStore::open(tmpdir("host"));
         store.insert("a#1", DlEntry::default());
@@ -1168,8 +1234,9 @@ mod tests {
         let net = Net::new();
         let yt = Arc::new(crate::ytcatalog::YtCatalog::new(None));
         let hd = Arc::new(crate::fourhd::HdCatalog::new(None));
+        let hdr = Arc::new(crate::hdr::HdrCatalog::new(None));
         let fa = Arc::new(crate::fairy::FairyCatalog::new(None));
-        let client = Client::new(net.clone(), yt, hd, fa);
+        let client = Client::new(net.clone(), yt, hd, hdr, fa);
         let hist = Arc::new(HistoryStore::new(dir.join("history.json")));
         let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
         let ev = events.clone();

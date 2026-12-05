@@ -170,6 +170,7 @@ pub fn detail_of(entry: &Entry, html: &str) -> Res<SeriesDetail> {
         channel: String::new(),
         fourhd: true,
         fairy: false,
+        hdr: false,
         source_url: Some(entry.show_url.clone()),
         default_skip: Some((entry.intro_end, entry.outro_skip)),
     })

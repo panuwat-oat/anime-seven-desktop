@@ -5,9 +5,10 @@ import { canDownload, dlKey, isDone } from '../lib/downloads'
 import { Pic } from '../components/Common'
 
 /** `anime-seven · ซับไทย · 1080p` under the title of the watch page. */
-export function sourceLine(p: Pick<PlayerProps, 'youtube' | 'fourHd' | 'fairy' | 'subtitle'>, ui: Pick<UiState, 'qualityLevels' | 'qualityCur'>): string {
-  const src = p.youtube ? 'YouTube' : p.fourHd ? '4hd.me' : p.fairy ? 'FairyAnime' : 'anime-seven'
-  const lang = /^(พากย์ไทย|ซับไทย)/.exec(p.subtitle ?? '')?.[1]
+export function sourceLine(p: Pick<PlayerProps, 'youtube' | 'fourHd' | 'fairy' | 'hdr' | 'subtitle'>, ui: Pick<UiState, 'qualityLevels' | 'qualityCur'> & Partial<Pick<UiState, 'subtitle'>>): string {
+  const src = p.youtube ? 'YouTube' : p.fourHd ? '4hd.me' : p.fairy ? 'FairyAnime' : p.hdr ? '123-HD' : 'anime-seven'
+  // 123-HD: the audio of the server in use is appended to the live subtitle once the episode is resolved
+  const lang = /^(พากย์ไทย|ซับไทย)/.exec(p.subtitle ?? '')?.[1] ?? (p.hdr ? /(พากย์ไทย|ซับไทย)\s*$/.exec(ui.subtitle ?? '')?.[1] : undefined)
   const h = ui.qualityCur >= 0 ? ui.qualityLevels[ui.qualityCur]?.height : ui.qualityLevels.length === 1 ? ui.qualityLevels[0].height : 0
   return [src, lang, h ? `${h}p` : ''].filter(Boolean).join(' · ')
 }
@@ -26,7 +27,7 @@ export function WatchInfo({ ui, props, episode, seriesPoster, flash, onOpenSerie
   const epName = ui.epLabel || `ตอนที่ ${ui.ep}`
   const key = dlKey(props.slug, ui.ep)
   const saved = isDone(dl[key])
-  const canQueue = !!episode && (props.fourHd || props.fairy || episode.playId > 0)
+  const canQueue = !!episode && (props.fourHd || props.fairy || props.hdr || episode.playId > 0)
 
   const save = async () => {
     if (!episode) return
