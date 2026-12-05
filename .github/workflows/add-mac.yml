@@ -1,0 +1,69 @@
+# Adds the macOS (Apple Silicon) build to a release that was published without one (e.g. a Windows-only
+# release from the PC): builds the tagged source, uploads app.tar.gz + dmg and adds darwin-aarch64 to latest.json.
+name: add-mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, e.g. v1.0.31"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Check release
+        run: |
+          gh release view "$TAG" --json assets --jq '.assets[].name' | tee assets.txt
+          grep -qx latest.json assets.txt || { echo "$TAG has no latest.json"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build
+        env:
+          RAW_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          TAURI_SIGNING_PRIVATE_KEY=$(printf '%s' "$RAW_KEY" | tr -cd 'A-Za-z0-9+/=')
+          echo "::add-mask::$TAURI_SIGNING_PRIVATE_KEY"
+          export TAURI_SIGNING_PRIVATE_KEY
+          npx tauri build --bundles app,dmg
+      - name: Upload and update latest.json
+        run: |
+          VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          [ "v$VER" = "$TAG" ] || { echo "source version $VER does not match $TAG"; exit 1; }
+          B=src-tauri/target/release/bundle
+          mkdir out
+          cp "$B/macos/Anime Seven.app.tar.gz" "out/AnimeSeven-$VER-mac-arm64.app.tar.gz"
+          cp "$B/dmg/Anime Seven_${VER}_aarch64.dmg" "out/AnimeSeven-$VER-mac-arm64.dmg"
+          gh release download "$TAG" -p latest.json -O latest.json
+          SIG="$(cat "$B/macos/Anime Seven.app.tar.gz.sig")" \
+          URL="https://github.com/${{ github.repository }}/releases/download/$TAG/AnimeSeven-$VER-mac-arm64.app.tar.gz" node -e '
+          const fs = require("fs")
+          const j = JSON.parse(fs.readFileSync("latest.json", "utf8").replace(/^﻿/, ""))
+          j.platforms["darwin-aarch64"] = { signature: process.env.SIG.trim(), url: process.env.URL }
+          fs.writeFileSync("out/latest.json", JSON.stringify(j, null, 2))
+          console.log(Object.keys(j.platforms))'
+          gh release upload "$TAG" out/* --clobber
+          gh release view "$TAG" --json assets --jq '.assets[].name'
