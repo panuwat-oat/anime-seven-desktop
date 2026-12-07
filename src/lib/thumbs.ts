@@ -37,7 +37,7 @@ export function parseThumbs(raw: string | null | undefined): ThumbEntries {
 
 /** Only real image URLs are worth keeping. */
 export function isThumbUrl(url: unknown): url is string {
-  return typeof url === 'string' && /^https?:\/\//.test(url)
+  return typeof url === 'string' && /^(https?|a7v):\/\//.test(url)
 }
 
 let entries: ThumbEntries | null = null

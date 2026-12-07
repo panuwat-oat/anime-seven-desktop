@@ -55,7 +55,7 @@ pub async fn run(_app: AppHandle, client: Arc<Client>, yt: Arc<YtCatalog>, net: 
     if let Some(ep) = latest_play {
         match video_info(&client, ep.play_id).await {
             Ok(v) => {
-                r.check(v.src.starts_with("http://a7v.localhost/cat.animenani.com/"), "video(latest)", format!("playId={} ep={} src={}", ep.play_id, ep.ep, v.src));
+                r.check(v.src.starts_with(&format!("{}/cat.animenani.com/", videoproto::PROTO_BASE)), "video(latest)", format!("playId={} ep={} src={}", ep.play_id, ep.ep, v.src));
                 r.check(v.preview_vtt.is_some() || v.poster.is_some(), "video poster/previewVtt", format!("poster={} previewVtt={}", v.poster.as_deref().unwrap_or("-"), v.preview_vtt.as_deref().unwrap_or("-")));
                 proxy_chain(&mut r, &net, &v.src, v.preview_vtt.as_deref()).await;
             }
@@ -96,13 +96,13 @@ async fn proxy_chain(r: &mut Report, net: &Net, master_url: &str, vtt: Option<&s
         r.check(false, "master has a variant", mtext);
         return;
     };
-    r.check(media_url.starts_with("http://a7v.localhost/cat.animenani.com/"), "master rewritten to a7v", media_url.clone());
+    r.check(media_url.starts_with(&format!("{}/cat.animenani.com/", videoproto::PROTO_BASE)), "master rewritten to a7v", media_url.clone());
 
     let media = via_proxy(net, &media_url).await;
     let ptext = String::from_utf8_lossy(&media.body).to_string();
     let segs: Vec<&str> = ptext.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).collect();
     r.check(
-        media.status == 200 && !segs.is_empty() && segs.iter().all(|s| s.starts_with("http://a7v.localhost/")),
+        media.status == 200 && !segs.is_empty() && segs.iter().all(|s| s.starts_with(&format!("{}/", videoproto::PROTO_BASE))),
         "proxy media playlist",
         format!("status={} segments={}", media.status, segs.len()),
     );
@@ -119,7 +119,7 @@ async fn proxy_chain(r: &mut Report, net: &Net, master_url: &str, vtt: Option<&s
         r.check(v.status == 200 && text.starts_with("WEBVTT"), "proxy previewVtt", format!("status={} bytes={}", v.status, v.body.len()));
         if let Some(img) = text.lines().find(|l| l.contains("xywh") || l.ends_with(".jpg") || l.ends_with(".webp")) {
             let img_url = img.split('#').next().unwrap_or(img);
-            if img_url.starts_with("http://a7v.localhost/") {
+            if img_url.starts_with(&format!("{}/", videoproto::PROTO_BASE)) {
                 let s = via_proxy(net, img_url).await;
                 r.check(s.status == 200 && !s.body.is_empty(), "proxy preview sprite", format!("status={} bytes={}", s.status, s.body.len()));
             }

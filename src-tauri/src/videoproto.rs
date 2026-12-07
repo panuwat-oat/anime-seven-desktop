@@ -2,12 +2,18 @@
 //! preview-VTT URLs back into the scheme, strips the fake PNG header off HLS segments
 //! (port of player/PngStripDataSource.kt) and adds CORS headers.
 //!
-//! On Windows (WebView2) a custom scheme is served as `http://a7v.localhost/<upstream-host>/<path>?<query>`.
+//! On Windows (WebView2) a custom scheme is served as `http://a7v.localhost/<upstream-host>/<path>?<query>`,
+//! on macOS / Linux as `a7v://localhost/<upstream-host>/<path>?<query>`.
 use crate::net::{Net, FOURHD_UA};
 use url::Url;
 
 pub const SCHEME: &str = "a7v";
+// Tests assert the Windows form on every OS.
+#[cfg(any(windows, test))]
 pub const PROTO_BASE: &str = "http://a7v.localhost";
+// WKWebView blocks the http form (App Transport Security, error -1022).
+#[cfg(not(any(windows, test)))]
+pub const PROTO_BASE: &str = "a7v://localhost";
 pub const VIDEO_REFERER: &str = "https://nya.animenani.com/";
 pub const VIDEO_ORIGIN: &str = "https://nya.animenani.com";
 

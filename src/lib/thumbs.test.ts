@@ -46,6 +46,7 @@ describe('parseThumbs', () => {
 describe('isThumbUrl', () => {
   it('accepts http(s) only', () => {
     expect(isThumbUrl('http://a7v.localhost/cat.animenani.com/o/x/p')).toBe(true)
+    expect(isThumbUrl('a7v://localhost/cat.animenani.com/o/x/p')).toBe(true) // macOS
     expect(isThumbUrl('https://i.ytimg.com/vi/x/mqdefault.jpg')).toBe(true)
     expect(isThumbUrl('')).toBe(false)
     expect(isThumbUrl(undefined)).toBe(false)

@@ -71,7 +71,9 @@ export class HlsEngine implements PlayerEngine {
         if (!data.fatal) return
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && this.retries < 2) {
           this.retries++
-          hls.startLoad()
+          // startLoad() does nothing until a manifest is parsed: the player would wait forever
+          if (hls.levels.length) hls.startLoad()
+          else hls.loadSource(o.src)
           return
         }
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.retries < 2) {
