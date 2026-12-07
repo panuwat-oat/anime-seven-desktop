@@ -1,10 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { HEALTHY, nextHealth, type SyncHealth } from '../lib/syncAlert'
 import { DEFAULT_SETTINGS, type History, type Settings, type SyncState, type UpdateState } from '../shared-types'
 
 interface AppData {
   history: History
   historyReady: boolean
   sync: SyncState
+  /** Is sync working? Keeps the problem while a retry runs. */
+  syncHealth: SyncHealth
   update: UpdateState
   settings: Settings
   setSettings: (p: Partial<Settings>) => void
@@ -16,6 +19,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [history, setHistory] = useState<History>({})
   const [historyReady, setHistoryReady] = useState(false)
   const [sync, setSync] = useState<SyncState>({ kind: 'Off' })
+  const [syncHealth, setSyncHealth] = useState<SyncHealth>(HEALTHY)
+  useEffect(() => setSyncHealth((h) => nextHealth(h, sync, Date.now())), [sync])
   const [update, setUpdate] = useState<UpdateState>({ kind: 'Idle' })
   const [settings, setSettingsState] = useState<Settings>(DEFAULT_SETTINGS)
 
@@ -48,6 +53,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       history,
       historyReady,
       sync,
+      syncHealth,
       update,
       settings,
       setSettings: (p) => {
@@ -55,7 +61,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         window.a7.settings.set(p).then(setSettingsState).catch(() => undefined)
       }
     }),
-    [history, historyReady, sync, update, settings]
+    [history, historyReady, sync, syncHealth, update, settings]
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

@@ -207,7 +207,7 @@ pub fn run() {
             if !selftest {
                 let (gist, h) = (gist.clone(), handle.clone());
                 tauri::async_runtime::spawn(async move {
-                    let _ = gist.pull().await;
+                    let _ = gist.poll().await;
                     loop {
                         tokio::time::sleep(gist.backoff(gist::POLL_EVERY)).await;
                         let minimized = h.get_webview_window("main").and_then(|w| w.is_minimized().ok()).unwrap_or(false);

@@ -12,6 +12,7 @@ import { fetchSeries, peekSeries } from './lib/seriesCache'
 import { epOf } from './lib/entries'
 import { resumeTarget } from './lib/resume'
 import { errorText } from './lib/format'
+import { requestConnect } from './lib/syncAlert'
 import { HomeScreen, requestHomeFilter } from './screens/Home'
 import { SeriesScreen } from './screens/Series'
 import { SearchScreen } from './screens/Search'
@@ -42,7 +43,7 @@ export default function App(props: AppProps) {
 }
 
 function Shell({ onPlay: onPlayProp }: AppProps) {
-  const { sync, update, history, historyReady } = useAppData()
+  const { sync, syncHealth, update, history, historyReady } = useAppData()
   const [stack, setStack] = useState<View[]>([{ kind: 'home' }])
   const [query, setQuery] = useState('')
   const [submitTick, setSubmitTick] = useState(0)
@@ -226,7 +227,12 @@ function Shell({ onPlay: onPlayProp }: AppProps) {
       <Toasts
         update={update}
         sync={sync}
-        onRetrySync={() => void window.a7.sync.pull()}
+        syncHealth={syncHealth}
+        onRetrySync={() => void window.a7.sync.pull().catch(() => undefined)}
+        onConnectSync={() => {
+          goRoot({ kind: 'settings' })
+          requestConnect()
+        }}
         flash={flashMsg}
         onDismissFlash={() => setFlashMsg(null)}
         newEp={newEp}

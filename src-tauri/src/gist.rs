@@ -18,9 +18,11 @@ pub const THROTTLE: Duration = Duration::from_secs(15);
 /// How often an open window asks the gist for news (conditional GET: an unchanged gist costs no rate limit).
 pub const POLL_EVERY: Duration = Duration::from_secs(20);
 /// Longest wait between attempts while GitHub keeps failing.
-const BACKOFF_MAX: Duration = Duration::from_secs(120);
+const BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// The second try after a first failure: tells a short blip from a real problem.
+const QUICK_RETRY: Duration = Duration::from_secs(5);
 /// Background syncs report an error only from this many failures in a row (a short network blip stays silent).
-const SHOW_ERROR_AFTER: u32 = 3;
+const SHOW_ERROR_AFTER: u32 = 2;
 /// "Immediate" pushes (episode end, delete, skip change) wait this long so a burst of them collapses into one PATCH.
 pub const IMMEDIATE_DELAY: Duration = Duration::from_millis(800);
 /// Set A7_NO_SYNC=1 to make the app never touch GitHub (state stays Off, credentials are left alone).
@@ -95,8 +97,9 @@ pub struct GistSync {
     timer: Mutex<(u64, Option<JoinHandle<()>>)>,
     /// A local change has not reached the gist yet.
     dirty: AtomicBool,
-    /// Failed syncs in a row.
-    failures: AtomicU32,
+    /// Failed pulls / pushes in a row. Apart, because a gist that can be read but not written must not look healthy.
+    pull_fails: AtomicU32,
+    push_fails: AtomicU32,
     seen: Mutex<Option<Seen>>,
     state: Mutex<SyncState>,
     listener: Mutex<Option<StateListener>>,
@@ -128,7 +131,8 @@ impl GistSync {
             lock: tokio::sync::Mutex::new(()),
             timer: Mutex::new((0, None)),
             dirty: AtomicBool::new(false),
-            failures: AtomicU32::new(0),
+            pull_fails: AtomicU32::new(0),
+            push_fails: AtomicU32::new(0),
             seen: Mutex::new(None),
             state: Mutex::new(st),
             listener: Mutex::new(None),
@@ -159,7 +163,9 @@ impl GistSync {
             return Ok(ConnectResult { found: false, series_count: 0 });
         }
         let _g = self.lock.lock().await;
-        self.tracked(false, async {
+        let (old_token, old_gist, before) = (self.secrets.token(), self.secrets.gist_id(), self.state());
+        self.set_state(SyncState::Syncing);
+        let r: Result<ConnectResult, String> = async {
             self.secrets.set_token(Some(t));
             self.secrets.set_gist_id(None);
             let list = self.gh("GET", "/gists?per_page=100", None).await?;
@@ -177,8 +183,22 @@ impl GistSync {
             self.push_locked().await?;
             let live = self.store.snapshot().values().filter(|r| r.as_object().map(|o| !H::is_deleted(o)).unwrap_or(false)).count();
             Ok(ConnectResult { found: existing.is_some(), series_count: live })
-        })
-        .await
+        }
+        .await;
+        if r.is_ok() {
+            self.pull_fails.store(0, Ordering::SeqCst);
+            self.push_fails.store(0, Ordering::SeqCst);
+            self.set_state(SyncState::Idle { last_sync_ms: now_ms() });
+        } else if old_token.is_some() && old_gist.is_some() {
+            // the connect dialog shows the error; whatever was connected before stays connected
+            self.secrets.set_token(old_token.as_deref());
+            self.secrets.set_gist_id(old_gist.as_deref());
+            self.set_state(before);
+        } else {
+            self.secrets.clear();
+            self.set_state(SyncState::Off);
+        }
+        r
     }
 
     pub fn disconnect(&self) {
@@ -191,24 +211,23 @@ impl GistSync {
         self.secrets.clear();
         self.dirty.store(false, Ordering::SeqCst);
         *self.seen.lock().unwrap() = None;
+        self.pull_fails.store(0, Ordering::SeqCst);
+        self.push_fails.store(0, Ordering::SeqCst);
         self.set_state(SyncState::Off);
     }
 
-    pub async fn pull(self: &Arc<Self>) -> Result<(), String> {
-        self.pull_with(false).await
-    }
-
-    /// Background pull (timer / window focus): no "syncing" flicker, errors shown only when they persist.
+    /// Background pull (start / timer / window focus): no "syncing" flicker, errors shown only when they persist.
     pub async fn poll(self: &Arc<Self>) -> Result<(), String> {
-        self.pull_with(true).await
-    }
-
-    async fn pull_with(self: &Arc<Self>, quiet: bool) -> Result<(), String> {
         if self.disabled || self.secrets.gist_id().is_none() {
             return Ok(());
         }
         let _g = self.lock.lock().await;
-        let remote = self.tracked(quiet, self.pull_locked()).await?;
+        let remote = self.tracked(true, false, self.pull_locked()).await?;
+        // GitHub answers again: send what failed to go out
+        if self.push_fails.load(Ordering::SeqCst) > 0 {
+            self.schedule_push(true);
+            return Ok(());
+        }
         // self-heal: the app was closed before a push, or another device overwrote ours
         if remote.is_some_and(|r| H::is_ahead(&self.store.snapshot(), &r)) {
             self.schedule_push(false);
@@ -216,10 +235,18 @@ impl GistSync {
         Ok(())
     }
 
-    /// Wait before the next background attempt: `base`, doubled per failure in a row up to BACKOFF_MAX.
+    /// Wait before the next background attempt: `base`; a quick second try after the first failure, then doubled
+    /// per failure up to BACKOFF_MAX.
     pub fn backoff(&self, base: Duration) -> Duration {
-        let n = self.failures.load(Ordering::SeqCst).min(5);
-        (base * 2u32.pow(n)).min(BACKOFF_MAX.max(base))
+        match self.failures() {
+            0 => base,
+            1 => base.min(QUICK_RETRY),
+            n => (base * 2u32.pow((n - 1).min(5))).min(BACKOFF_MAX.max(base)),
+        }
+    }
+
+    fn failures(&self) -> u32 {
+        self.pull_fails.load(Ordering::SeqCst) + self.push_fails.load(Ordering::SeqCst)
     }
 
     /// A local change is still waiting to be sent.
@@ -229,12 +256,21 @@ impl GistSync {
 
     /// Pull first (do not clobber another device), then PATCH the merged history.
     pub async fn push(self: &Arc<Self>) -> Result<(), String> {
+        self.push_with(true).await
+    }
+
+    /// The user asked for it: pull + push, with "syncing" and any error shown at once.
+    pub async fn sync_now(self: &Arc<Self>) -> Result<(), String> {
+        self.push_with(false).await
+    }
+
+    async fn push_with(self: &Arc<Self>, quiet: bool) -> Result<(), String> {
         if self.disabled || self.secrets.gist_id().is_none() {
             return Ok(());
         }
         let _g = self.lock.lock().await;
         self.dirty.store(false, Ordering::SeqCst); // a change made from here on sets it again
-        let r = self.tracked(true, self.push_locked()).await;
+        let r = self.tracked(quiet, true, self.push_locked()).await;
         if r.is_err() {
             self.dirty.store(true, Ordering::SeqCst);
         }
@@ -319,20 +355,27 @@ impl GistSync {
         json!({ GIST_FILE: {"content": H::history_to_string(&self.store.snapshot())} })
     }
 
-    async fn tracked<T>(&self, quiet: bool, f: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
+    async fn tracked<T>(&self, quiet: bool, push: bool, f: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
         if !quiet {
             self.set_state(SyncState::Syncing);
         }
         match f.await {
             Ok(v) => {
-                self.failures.store(0, Ordering::SeqCst);
+                self.pull_fails.store(0, Ordering::SeqCst);
+                if push {
+                    self.push_fails.store(0, Ordering::SeqCst);
+                }
                 // disconnected while the request was running: stay Off
                 let on = self.secrets.gist_id().is_some();
+                if on && self.push_fails.load(Ordering::SeqCst) >= SHOW_ERROR_AFTER {
+                    return Ok(v); // readable, still not writable: keep the error
+                }
                 self.set_state(if on { SyncState::Idle { last_sync_ms: now_ms() } } else { SyncState::Off });
                 Ok(v)
             }
             Err(e) => {
-                let n = self.failures.fetch_add(1, Ordering::SeqCst) + 1;
+                if push { &self.push_fails } else { &self.pull_fails }.fetch_add(1, Ordering::SeqCst);
+                let n = self.failures();
                 if self.secrets.gist_id().is_none() && quiet {
                     self.set_state(SyncState::Off);
                 } else if !quiet || n >= SHOW_ERROR_AFTER {
@@ -455,6 +498,7 @@ mod tests {
         calls: Mutex<Vec<String>>,
         content: Mutex<Option<String>>,
         fail: AtomicBool,
+        read_only: AtomicBool,
         /// Bumped on every PATCH; served as the ETag.
         rev: AtomicU32,
     }
@@ -469,6 +513,9 @@ mod tests {
                 self.calls.lock().unwrap().push(format!("{method} {path}"));
                 if self.fail.load(Ordering::SeqCst) {
                     return Err("offline".into());
+                }
+                if method == "PATCH" && self.read_only.load(Ordering::SeqCst) {
+                    return Err("GitHub 403".into());
                 }
                 if method == "PATCH" {
                     let c = body.unwrap()["files"][GIST_FILE]["content"].as_str().unwrap().to_string();
@@ -566,7 +613,7 @@ mod tests {
         let mut remote = H::History::new();
         remote.insert("b".into(), json!({"title": "B", "ep": 3, "pos": 7, "updated": now_ms() + 1000}));
         *net.content.lock().unwrap() = Some(H::history_to_string(&remote));
-        g.pull().await.unwrap();
+        g.poll().await.unwrap();
         assert!(store.snapshot().contains_key("b"), "merge applied");
         tokio::time::sleep(THR + IMM + Duration::from_millis(300)).await;
         assert_eq!(net.count("PATCH"), 0, "merge must not schedule a push (no pull -> merge -> push loop)");
@@ -608,6 +655,46 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn readable_but_not_writable_gist_is_an_error_until_a_push_goes_through() {
+        let (store, g, net, _s, dir) = rig(false);
+        net.read_only.store(true, Ordering::SeqCst);
+        store.update("a", &patch(1, 10), true);
+        tokio::time::sleep(IMM + THR + Duration::from_millis(300)).await;
+        assert!(net.count("PATCH") >= 2);
+        assert!(matches!(g.state(), SyncState::Error { .. }));
+        g.poll().await.unwrap();
+        assert!(matches!(g.state(), SyncState::Error { .. }), "a good read does not hide it");
+        net.read_only.store(false, Ordering::SeqCst);
+        g.poll().await.unwrap();
+        tokio::time::sleep(IMM + Duration::from_millis(300)).await;
+        assert!(net.content.lock().unwrap().is_some(), "sent right after GitHub answered");
+        assert!(matches!(g.state(), SyncState::Idle { .. }));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn failed_connect_keeps_what_was_connected() {
+        let (_store, g, net, sec, dir) = rig(false);
+        net.fail.store(true, Ordering::SeqCst);
+        assert!(g.connect("wrong").await.is_err());
+        assert_eq!((sec.token().as_deref(), sec.gist_id().as_deref()), (Some("tok"), Some("gid")));
+        assert!(matches!(g.state(), SyncState::Idle { .. }));
+        sec.clear();
+        assert!(g.connect("wrong").await.is_err());
+        assert_eq!((sec.token(), g.state()), (None, SyncState::Off), "never connected: no alert");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn manual_sync_shows_its_error_at_once() {
+        let (_store, g, net, _s, dir) = rig(false);
+        net.fail.store(true, Ordering::SeqCst);
+        assert!(g.sync_now().await.is_err());
+        assert!(matches!(g.state(), SyncState::Error { .. }));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn poll_sends_what_the_gist_lacks_and_then_goes_quiet() {
         let (store, g, net, _s, dir) = rig(false);
         // saved by an earlier run that closed before its push: in the store, no push armed
@@ -643,7 +730,7 @@ mod tests {
         assert_eq!(g.state(), SyncState::Off);
         store.update("a", &patch(1, 10), true);
         store.delete("a");
-        assert!(g.pull().await.is_ok());
+        assert!(g.poll().await.is_ok());
         assert!(g.push().await.is_ok());
         assert!(g.connect("anything").await.is_err());
         g.disconnect();

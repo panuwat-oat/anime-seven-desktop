@@ -233,7 +233,7 @@ pub fn sync_disconnect(st: S<'_>) {
 
 #[tauri::command]
 pub async fn sync_pull(st: S<'_>) -> Res<()> {
-    st.gist.pull().await.map_err(|m| A7Error::network(m))
+    st.gist.sync_now().await.map_err(|m| A7Error::network(m))
 }
 
 #[tauri::command]

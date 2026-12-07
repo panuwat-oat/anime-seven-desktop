@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CheckCheck, CloudOff, Download, Info, Sparkles, TriangleAlert, X } from 'lucide-react'
 import type { SyncState, UpdateState } from '../shared-types'
 import type { FlashOpts } from '../hooks/nav'
+import { REMIND_MS, type SyncHealth } from '../lib/syncAlert'
 import { updateToastMode } from '../lib/updateToast'
 import type { NewEpToast } from '../lib/newEpisodeCheck'
 
@@ -28,10 +29,12 @@ function Presence({ show, children }: { show: boolean; children: ReactNode }) {
   return <div className={'tw' + (show ? '' : ' leaving')}>{show ? children : last.current}</div>
 }
 
-export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash, newEp, onNewEpGo, onNewEpClose }: {
+export function Toasts({ update, sync, syncHealth, onRetrySync, onConnectSync, flash, onDismissFlash, newEp, onNewEpGo, onNewEpClose }: {
   update: UpdateState
   sync: SyncState
+  syncHealth: SyncHealth
   onRetrySync: () => void
+  onConnectSync: () => void
   flash: FlashState | null
   onDismissFlash: () => void
   newEp: NewEpToast | null
@@ -39,7 +42,7 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash, newEp
   onNewEpClose: (t: NewEpToast) => void
 }) {
   const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(null)
-  const [dismissedSyncErr, setDismissedSyncErr] = useState<string | null>(null)
+  const [syncClosed, setSyncClosed] = useState(false)
 
   // The previous restart-and-update did not change the app (installer failed or was stopped).
   const [failed, setFailed] = useState<string | null>(null)
@@ -51,13 +54,17 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash, newEp
   const mode = updateToastMode(update, failed)
   const retrying = mode === 'retry'
   const showUpdate = mode !== 'hidden' && dismissedUpdate !== updKey
-  const syncErrKey = sync.kind === 'Error' ? sync.message : null
-  const showSyncErr = sync.kind === 'Error' && dismissedSyncErr !== syncErrKey
+  const syncBad = syncClosed ? null : syncHealth.bad
+  const syncIsBad = !!syncHealth.bad
 
-  // a new sync error after recovery should show again
+  // closed by the user: back after a recovery and a new problem, or when it still does not work 5 minutes later
   useEffect(() => {
-    if (sync.kind !== 'Error') setDismissedSyncErr(null)
-  }, [sync.kind])
+    if (!syncIsBad) setSyncClosed(false)
+    else if (syncClosed) {
+      const t = window.setTimeout(() => setSyncClosed(false), REMIND_MS)
+      return () => window.clearTimeout(t)
+    }
+  }, [syncIsBad, syncClosed])
 
   return (
     <div className="toasts" aria-live="polite">
@@ -87,17 +94,23 @@ export function Toasts({ update, sync, onRetrySync, flash, onDismissFlash, newEp
           <button className="ib sm" aria-label="ปิด" onClick={onDismissFlash}><X size={16} /></button>
         </div>
       )}</Presence>
-      <Presence show={showSyncErr}>{showSyncErr && (
-        <div className="toast" role="status">
+      <Presence show={!!syncBad}>{syncBad && (
+        <div className="toast" role="alert">
           <div className="ic err"><CloudOff size={20} /></div>
           <div className="tb-body">
-            <h4>ซิงก์ไม่สำเร็จ</h4>
-            <p>ดึงประวัติไม่ได้ — ใช้ข้อมูลในเครื่องไปก่อน</p>
+            <h4>ซิงก์ไม่ได้</h4>
+            <p>{syncBad.short} · {syncBad.hint}</p>
             <div className="a">
-              <button className="btn sm sec" onClick={onRetrySync}>ลองใหม่</button>
+              {syncBad.reconnect ? (
+                <button className="btn sm sec" onClick={onConnectSync}>ตั้งค่า</button>
+              ) : (
+                <button className="btn sm sec" disabled={sync.kind === 'Syncing'} onClick={onRetrySync}>
+                  {sync.kind === 'Syncing' ? 'กำลังลอง…' : 'ลองใหม่'}
+                </button>
+              )}
             </div>
           </div>
-          <button className="ib sm" aria-label="ปิด" onClick={() => setDismissedSyncErr(syncErrKey)}><X size={16} /></button>
+          <button className="ib sm" aria-label="ปิด" onClick={() => setSyncClosed(true)}><X size={16} /></button>
         </div>
       )}</Presence>
       <Presence show={showUpdate}>{showUpdate && (

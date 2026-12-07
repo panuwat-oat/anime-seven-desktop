@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { useAppData } from '../hooks/appData'
 import { hhmm, liveCount } from '../lib/format'
+import { onConnectRequest } from '../lib/syncAlert'
 import { Menu } from '../components/Menu'
 import { ConnectDialog } from '../components/ConnectDialog'
 import { ShortcutsDialog } from '../components/ShortcutsDialog'
@@ -21,6 +22,7 @@ export function SettingsScreen() {
   const [rateMenu, setRateMenu] = useState<{ x: number; y: number } | null>(null)
   const rateBtn = useRef<HTMLButtonElement>(null)
   const count = liveCount(history)
+  useEffect(() => onConnectRequest(() => setConnect(true)), [])
   const version = window.a7.appVersion()
 
   // stats log: the "เก็บสถิติการดู" switch is the latest `config` event (default on)
@@ -87,7 +89,7 @@ export function SettingsScreen() {
                       : `เชื่อมแล้ว · ${count} เรื่อง`
                 }
               >
-                <button className="btn sm sec" disabled={sync.kind === 'Syncing'} onClick={() => void window.a7.sync.pull()}>
+                <button className="btn sm sec" disabled={sync.kind === 'Syncing'} onClick={() => void window.a7.sync.pull().catch(() => undefined)}>
                   {sync.kind === 'Error' ? 'ลองใหม่' : 'ซิงก์ตอนนี้'}
                 </button>
               </Item>

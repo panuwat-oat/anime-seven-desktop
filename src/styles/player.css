@@ -181,6 +181,13 @@ html,body,#root{margin:0;height:100%;background:#000}
 .a7p .btn.ghost:hover { background: rgba(255,255,255,.06); color: var(--text); }
 .a7p .btn.sm { height: 36px; padding: 0 16px; font-size: 13px; }
 .a7p .ptoast .btn { height: 30px; padding: 0 12px; font-size: 12.5px; }
+.a7p .ptoast.syncpill { bottom: 152px; border: 1px solid rgba(239,68,68,.4); white-space: nowrap; }
+.a7p .ptoast.syncpill svg, .a7p .syncdot { color: var(--err); }
+.a7p .ptoast.syncpill.ok { border-color: rgba(34,197,94,.4); padding-right: 16px; }
+.a7p .ptoast.syncpill.ok svg, .a7p .syncdot.ok { color: var(--finished); }
+.a7p .syncdot { position: absolute; left: 20px; bottom: 152px; width: 40px; height: 40px; border-radius: 20px; background: var(--scrim); display: grid; place-items: center; z-index: 3; }
+button.syncdot:hover { background: var(--surface-3); }
+.a7p.compact .syncdot { left: 8px; bottom: 88px; }
 .a7p .osd { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); background: var(--scrim); padding: 8px 18px; border-radius: 18px; font: 600 15px Inter, var(--font); pointer-events: none; animation: osd .9s ease-out forwards; z-index: 3; }
 @keyframes osd { 0% { opacity: 0; transform: translate(-50%, 6px); } 12% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }
 .a7p .hint { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); background: var(--scrim); padding: 6px 14px; border-radius: 16px; font-size: 12.5px; color: var(--text-2); display: flex; gap: 8px; align-items: center; z-index: 3; }

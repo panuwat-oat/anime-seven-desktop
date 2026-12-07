@@ -9,6 +9,7 @@ import { skipFor, errorText } from './lib/format'
 import { useAppData } from './hooks/appData'
 import { useOnline } from './hooks/downloads'
 import { requestNav } from './lib/navBus'
+import { requestConnect } from './lib/syncAlert'
 import { AppBar, OfflineBanner, SearchBox, SyncStatus } from './components/AppBar'
 
 const APP_TITLE = 'Anime Seven'
@@ -110,6 +111,10 @@ export function PlayerView({ req, mini, onExit }: { req: PlayRequest; mini: bool
         seriesUrl={detail.sourceUrl}
         seriesPoster={detail.posterUrl || undefined}
         onOpenSeries={() => leaveTo({ view: { kind: 'series', id: detail.id } })}
+        onConnectSync={() => {
+          leaveTo({ view: { kind: 'settings' } })
+          requestConnect()
+        }}
         appBar={
           <AppBar
             onBack={onExit}

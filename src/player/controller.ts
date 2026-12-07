@@ -55,6 +55,8 @@ export interface PlayerProps {
   appBar?: ReactNode
   /** Series poster: avatar of the series row and fallback of the episode pictures. */
   seriesPoster?: string
+  /** The sync alert's "ตั้งค่า" (token expired). */
+  onConnectSync?: () => void
   /** "หน้าเรื่อง" button of the watch page. */
   onOpenSeries?: () => void
   onExit: () => void

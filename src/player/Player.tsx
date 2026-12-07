@@ -7,6 +7,7 @@ import { PlayerController, INITIAL_UI, INTRO_COUNTDOWN_S, type PlayerProps } fro
 import { HlsEngine } from './hlsEngine'
 import { YouTubeEngine } from './youtubeEngine'
 import { EpisodeColumn, ErrorView, LoadingView, NextCard, ShortcutsDialog, Timeline } from './parts'
+import { SyncAlert } from './SyncAlert'
 import { WatchInfo } from './WatchInfo'
 import { episodeColumnVisible, watchLayout, COMPACT_W } from './layout'
 import { hasHdrLangChoice, hdrLangOptions } from './hdrLang'
@@ -649,6 +650,7 @@ export function Player(props: PlayerProps) {
               )}
             </div>
           )}
+          {ready && !ad && <SyncAlert compact={compact} onConnect={props.onConnectSync} />}
           {ready && ui.bufferHint && !ad && <div className="ptoast qhint" role="status">{ui.bufferHint}</div>}
           {ready && ui.osd && <div className="osd" key={ui.osd.id}>{ui.osd.text}</div>}
           {ready && fsHint && (
