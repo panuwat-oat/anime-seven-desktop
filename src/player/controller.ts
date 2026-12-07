@@ -162,6 +162,8 @@ export class PlayerController {
   private seq = 0
   private loadToken = 0
   private lastSaveAt = 0
+  /** ep:pos:dur of the last save; a paused player must not re-save it over newer progress pulled from another device. */
+  private lastSaved = ''
   private endedHandled = false
   /** ep_end is logged once per play. */
   private epEndLogged = false
@@ -302,6 +304,7 @@ export class PlayerController {
     this.engine.stop()
     this.endedHandled = false
     this.epEndLogged = false
+    this.lastSaved = ''
     this.cues = []
     this.set({
       phase: 'loading', loadStep: 0, ep, errorText: '', pill: null, pos: 0, dur: 0, buffered: 0, playing: false,
@@ -592,6 +595,11 @@ export class PlayerController {
     if (s.pos <= 0 || s.dur <= 0) return
     const ep = this.state.ep
     const extra: ProgressPatch = { pos: Math.floor(s.pos), dur: Math.floor(s.dur) }
+    const key = `${ep}:${extra.pos}:${extra.dur}`
+    if (key === this.lastSaved) return
+    this.lastSaved = key
+    // the record moved to another device's episode: its "done" is not ours
+    if (this.state.curRec && this.state.curRec.ep !== ep) extra.done = false
     if (s.pos / s.dur > 0.9) {
       extra.done = true
       this.writeWatched(ep)

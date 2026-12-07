@@ -3,6 +3,7 @@ use crate::history::{self as H};
 use crate::store::{now_ms, HistoryStore, Secrets};
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::future::Future;
 use std::pin::Pin;
@@ -12,7 +13,14 @@ use tauri::async_runtime::JoinHandle;
 pub const API: &str = "https://api.github.com";
 pub const GIST_FILE: &str = "anime-seven-history.json";
 pub const DESCRIPTION: &str = "anime-seven-helper history";
-pub const THROTTLE: Duration = Duration::from_secs(30);
+/// 15 s = 240 PATCH/h while watching; GitHub allows about 500 content writes an hour.
+pub const THROTTLE: Duration = Duration::from_secs(15);
+/// How often an open window asks the gist for news (conditional GET: an unchanged gist costs no rate limit).
+pub const POLL_EVERY: Duration = Duration::from_secs(20);
+/// Longest wait between attempts while GitHub keeps failing.
+const BACKOFF_MAX: Duration = Duration::from_secs(120);
+/// Background syncs report an error only from this many failures in a row (a short network blip stays silent).
+const SHOW_ERROR_AFTER: u32 = 3;
 /// "Immediate" pushes (episode end, delete, skip change) wait this long so a burst of them collapses into one PATCH.
 pub const IMMEDIATE_DELAY: Duration = Duration::from_millis(800);
 /// Set A7_NO_SYNC=1 to make the app never touch GitHub (state stays Off, credentials are left alone).
@@ -27,9 +35,16 @@ pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// The GitHub HTTP surface; replaced by a mock in tests.
 pub trait Transport: Send + Sync {
     fn gh<'a>(&'a self, method: &'a str, path: &'a str, token: &'a str, body: Option<Value>) -> BoxFut<'a, Result<Value, String>>;
+    /// GET with `If-None-Match`: None = unchanged (304), else the body and its ETag.
+    fn gh_get_if_changed<'a>(&'a self, path: &'a str, token: &'a str, _etag: Option<&'a str>) -> BoxFut<'a, Result<Option<(Value, Option<String>)>, String>> {
+        Box::pin(async move { self.gh("GET", path, token, None).await.map(|v| Some((v, None))) })
+    }
     /// raw_url of a truncated file: fetched without the Authorization header.
     fn raw<'a>(&'a self, url: &'a str) -> BoxFut<'a, Result<String, String>>;
 }
+
+/// A stuck request holds the sync lock, so give up well before the shared client's 45 s.
+const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct HttpTransport {
     http: reqwest::Client,
@@ -59,6 +74,13 @@ pub struct ConnectResult {
     pub series_count: usize,
 }
 
+/// What the gist held at the last GET, to answer a 304.
+struct Seen {
+    id: String,
+    etag: String,
+    remote: H::History,
+}
+
 type StateListener = Arc<dyn Fn(&SyncState) + Send + Sync>;
 
 pub struct GistSync {
@@ -71,6 +93,11 @@ pub struct GistSync {
     lock: tokio::sync::Mutex<()>,
     /// (generation, task) of the armed push timer; cleared by the task itself right before it pushes.
     timer: Mutex<(u64, Option<JoinHandle<()>>)>,
+    /// A local change has not reached the gist yet.
+    dirty: AtomicBool,
+    /// Failed syncs in a row.
+    failures: AtomicU32,
+    seen: Mutex<Option<Seen>>,
     state: Mutex<SyncState>,
     listener: Mutex<Option<StateListener>>,
 }
@@ -100,6 +127,9 @@ impl GistSync {
             disabled,
             lock: tokio::sync::Mutex::new(()),
             timer: Mutex::new((0, None)),
+            dirty: AtomicBool::new(false),
+            failures: AtomicU32::new(0),
+            seen: Mutex::new(None),
             state: Mutex::new(st),
             listener: Mutex::new(None),
         })
@@ -129,7 +159,7 @@ impl GistSync {
             return Ok(ConnectResult { found: false, series_count: 0 });
         }
         let _g = self.lock.lock().await;
-        self.tracked(async {
+        self.tracked(false, async {
             self.secrets.set_token(Some(t));
             self.secrets.set_gist_id(None);
             let list = self.gh("GET", "/gists?per_page=100", None).await?;
@@ -159,15 +189,42 @@ impl GistSync {
             t.abort();
         }
         self.secrets.clear();
+        self.dirty.store(false, Ordering::SeqCst);
+        *self.seen.lock().unwrap() = None;
         self.set_state(SyncState::Off);
     }
 
     pub async fn pull(self: &Arc<Self>) -> Result<(), String> {
+        self.pull_with(false).await
+    }
+
+    /// Background pull (timer / window focus): no "syncing" flicker, errors shown only when they persist.
+    pub async fn poll(self: &Arc<Self>) -> Result<(), String> {
+        self.pull_with(true).await
+    }
+
+    async fn pull_with(self: &Arc<Self>, quiet: bool) -> Result<(), String> {
         if self.disabled || self.secrets.gist_id().is_none() {
             return Ok(());
         }
         let _g = self.lock.lock().await;
-        self.tracked(async { self.pull_locked().await.map(|_| ()) }).await
+        let remote = self.tracked(quiet, self.pull_locked()).await?;
+        // self-heal: the app was closed before a push, or another device overwrote ours
+        if remote.is_some_and(|r| H::is_ahead(&self.store.snapshot(), &r)) {
+            self.schedule_push(false);
+        }
+        Ok(())
+    }
+
+    /// Wait before the next background attempt: `base`, doubled per failure in a row up to BACKOFF_MAX.
+    pub fn backoff(&self, base: Duration) -> Duration {
+        let n = self.failures.load(Ordering::SeqCst).min(5);
+        (base * 2u32.pow(n)).min(BACKOFF_MAX.max(base))
+    }
+
+    /// A local change is still waiting to be sent.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty.load(Ordering::SeqCst)
     }
 
     /// Pull first (do not clobber another device), then PATCH the merged history.
@@ -176,10 +233,15 @@ impl GistSync {
             return Ok(());
         }
         let _g = self.lock.lock().await;
-        self.tracked(self.push_locked()).await
+        self.dirty.store(false, Ordering::SeqCst); // a change made from here on sets it again
+        let r = self.tracked(true, self.push_locked()).await;
+        if r.is_err() {
+            self.dirty.store(true, Ordering::SeqCst);
+        }
+        r
     }
 
-    /// Mark dirty and schedule a push. Throttled (`now` = false): one push per 30 s window, every change made
+    /// Mark dirty and schedule a push. Throttled (`now` = false): one push per 15 s window (longer while GitHub fails), every change made
     /// meanwhile is coalesced into it. `now` = episode end / delete / skip change: replaces the pending timer
     /// with a short one (so a burst of immediate events is still one PATCH). The timer slot is emptied by the
     /// task itself before it pushes, so changes made during a push arm the next window instead of being lost,
@@ -188,6 +250,7 @@ impl GistSync {
         if self.disabled || self.secrets.gist_id().is_none() {
             return;
         }
+        self.dirty.store(true, Ordering::SeqCst);
         let mut t = self.timer.lock().unwrap();
         if now {
             if let Some(h) = t.1.take() {
@@ -199,7 +262,7 @@ impl GistSync {
         t.0 += 1;
         let gen = t.0;
         let me = self.clone();
-        let delay = if now { self.immediate } else { self.throttle };
+        let delay = if now { self.immediate } else { self.backoff(self.throttle) };
         t.1 = Some(tauri::async_runtime::spawn(async move {
             tokio::time::sleep(delay).await;
             {
@@ -208,7 +271,9 @@ impl GistSync {
                     t.1 = None;
                 }
             }
-            let _ = me.push().await; // failure is reflected in state; next change retries
+            if me.push().await.is_err() {
+                me.schedule_push(false); // keep trying, even when nothing else changes
+            }
         }));
     }
 
@@ -217,7 +282,15 @@ impl GistSync {
     /// Fetch + merge into the store (which does not trigger a push). Returns what the gist held, if anything.
     async fn pull_locked(&self) -> Result<Option<H::History>, String> {
         let Some(id) = self.secrets.gist_id() else { return Ok(None) };
-        let gist = self.gh("GET", &format!("/gists/{id}"), None).await?;
+        let token = self.secrets.token().ok_or("No GitHub token")?;
+        let etag = self.seen.lock().unwrap().as_ref().filter(|s| s.id == id).map(|s| s.etag.clone());
+        let Some((gist, new_etag)) = self.net.gh_get_if_changed(&format!("/gists/{id}"), &token, etag.as_deref()).await? else {
+            let remote = self.seen.lock().unwrap().as_ref().map(|s| s.remote.clone());
+            if let Some(r) = &remote {
+                self.store.merge_remote(r);
+            }
+            return Ok(remote);
+        };
         let Some(f) = gist.get("files").and_then(|f| f.get(GIST_FILE)) else { return Ok(None) };
         let mut content = f.get("content").and_then(|c| c.as_str()).map(|s| s.to_string());
         if f.get("truncated").and_then(|t| t.as_bool()) == Some(true) {
@@ -227,7 +300,8 @@ impl GistSync {
         }
         let Some(content) = content.filter(|c| !c.is_empty()) else { return Ok(None) };
         let remote = H::parse_history(&content).map_err(|_| "Gist content is not valid JSON".to_string())?;
-        self.store.replace_all(H::merge_hist(&self.store.snapshot(), &remote));
+        self.store.merge_remote(&remote);
+        *self.seen.lock().unwrap() = new_etag.map(|etag| Seen { id, etag, remote: remote.clone() });
         Ok(Some(remote))
     }
 
@@ -245,15 +319,25 @@ impl GistSync {
         json!({ GIST_FILE: {"content": H::history_to_string(&self.store.snapshot())} })
     }
 
-    async fn tracked<T>(&self, f: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
-        self.set_state(SyncState::Syncing);
+    async fn tracked<T>(&self, quiet: bool, f: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
+        if !quiet {
+            self.set_state(SyncState::Syncing);
+        }
         match f.await {
             Ok(v) => {
-                self.set_state(SyncState::Idle { last_sync_ms: now_ms() });
+                self.failures.store(0, Ordering::SeqCst);
+                // disconnected while the request was running: stay Off
+                let on = self.secrets.gist_id().is_some();
+                self.set_state(if on { SyncState::Idle { last_sync_ms: now_ms() } } else { SyncState::Off });
                 Ok(v)
             }
             Err(e) => {
-                self.set_state(SyncState::Error { message: e.clone() });
+                let n = self.failures.fetch_add(1, Ordering::SeqCst) + 1;
+                if self.secrets.gist_id().is_none() && quiet {
+                    self.set_state(SyncState::Off);
+                } else if !quiet || n >= SHOW_ERROR_AFTER {
+                    self.set_state(SyncState::Error { message: e.clone() });
+                }
                 Err(e)
             }
         }
@@ -279,7 +363,8 @@ impl Transport for HttpTransport {
                 .header("Authorization", format!("Bearer {token}"))
                 .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", "2022-11-28")
-                .header("User-Agent", "anime-seven-desktop");
+                .header("User-Agent", "anime-seven-desktop")
+                .timeout(HTTP_TIMEOUT);
             if let Some(b) = body {
                 rb = rb.header("Content-Type", "application/json; charset=utf-8").body(b.to_string());
             }
@@ -294,6 +379,35 @@ impl Transport for HttpTransport {
                 return Ok(json!({}));
             }
             serde_json::from_str(&text).map_err(|e| format!("GitHub response: {e}"))
+        })
+    }
+
+    fn gh_get_if_changed<'a>(&'a self, path: &'a str, token: &'a str, etag: Option<&'a str>) -> BoxFut<'a, Result<Option<(Value, Option<String>)>, String>> {
+        Box::pin(async move {
+            let mut rb = self
+                .http
+                .get(format!("{}{}", self.api, path))
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+                .header("User-Agent", "anime-seven-desktop")
+                .header("Cache-Control", "no-cache")
+                .timeout(HTTP_TIMEOUT);
+            if let Some(e) = etag {
+                rb = rb.header("If-None-Match", e);
+            }
+            let resp = rb.send().await.map_err(|_| "เน็ตต่อ GitHub ไม่ได้".to_string())?;
+            let status = resp.status();
+            if status.as_u16() == 304 {
+                return Ok(None);
+            }
+            let new_etag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+            let text = resp.text().await.map_err(|_| "เน็ตต่อ GitHub ไม่ได้".to_string())?;
+            if !status.is_success() {
+                let msg = serde_json::from_str::<Value>(&text).ok().and_then(|v| v.get("message").and_then(|m| m.as_str()).map(|s| s.to_string()));
+                return Err(format!("GitHub {}{}", status.as_u16(), msg.map(|m| format!(": {m}")).unwrap_or_default()));
+            }
+            serde_json::from_str(&text).map(|v| Some((v, new_etag))).map_err(|e| format!("GitHub response: {e}"))
         })
     }
 
@@ -340,6 +454,9 @@ mod tests {
     struct MockGh {
         calls: Mutex<Vec<String>>,
         content: Mutex<Option<String>>,
+        fail: AtomicBool,
+        /// Bumped on every PATCH; served as the ETag.
+        rev: AtomicU32,
     }
     impl MockGh {
         fn count(&self, m: &str) -> usize {
@@ -350,15 +467,29 @@ mod tests {
         fn gh<'a>(&'a self, method: &'a str, path: &'a str, _t: &'a str, body: Option<Value>) -> BoxFut<'a, Result<Value, String>> {
             Box::pin(async move {
                 self.calls.lock().unwrap().push(format!("{method} {path}"));
+                if self.fail.load(Ordering::SeqCst) {
+                    return Err("offline".into());
+                }
                 if method == "PATCH" {
                     let c = body.unwrap()["files"][GIST_FILE]["content"].as_str().unwrap().to_string();
                     *self.content.lock().unwrap() = Some(c);
+                    self.rev.fetch_add(1, Ordering::SeqCst);
                     return Ok(json!({}));
                 }
                 match self.content.lock().unwrap().clone() {
                     Some(c) => Ok(json!({"files": {GIST_FILE: {"content": c}}})),
                     None => Ok(json!({"files": {}})),
                 }
+            })
+        }
+        fn gh_get_if_changed<'a>(&'a self, path: &'a str, t: &'a str, etag: Option<&'a str>) -> BoxFut<'a, Result<Option<(Value, Option<String>)>, String>> {
+            Box::pin(async move {
+                let cur = format!("r{}", self.rev.load(Ordering::SeqCst));
+                if etag == Some(cur.as_str()) && !self.fail.load(Ordering::SeqCst) {
+                    self.calls.lock().unwrap().push(format!("304 {path}"));
+                    return Ok(None);
+                }
+                self.gh("GET", path, t, None).await.map(|v| Some((v, Some(cur))))
             })
         }
         fn raw<'a>(&'a self, _u: &'a str) -> BoxFut<'a, Result<String, String>> {
@@ -400,7 +531,9 @@ mod tests {
         // 20 progress saves (what 100 s of playback would do) land inside one 300 ms throttle window
         for i in 0..20 {
             store.update("a", &patch(1, i * 5), false);
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            if i % 4 == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await; // ~16 ms on Windows: keep the total well under THR
+            }
         }
         assert_eq!(net.count("PATCH"), 0, "nothing is pushed before the window ends");
         tokio::time::sleep(THR + Duration::from_millis(250)).await;
@@ -456,6 +589,52 @@ mod tests {
         g.push().await.unwrap();
         assert_eq!(net.count("PATCH"), 1);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn failed_push_is_retried_without_another_change() {
+        let (store, g, net, _s, dir) = rig(false);
+        net.fail.store(true, Ordering::SeqCst);
+        store.update("a", &patch(1, 10), true);
+        tokio::time::sleep(IMM + Duration::from_millis(150)).await;
+        assert!(g.is_dirty());
+        assert_eq!(net.count("PATCH"), 0);
+        assert!(!matches!(g.state(), SyncState::Error { .. }), "one blip is not shown");
+        net.fail.store(false, Ordering::SeqCst);
+        tokio::time::sleep(THR * 2 + Duration::from_millis(400)).await;
+        assert_eq!(net.count("PATCH"), 1, "sent by the retry");
+        assert!(!g.is_dirty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn poll_sends_what_the_gist_lacks_and_then_goes_quiet() {
+        let (store, g, net, _s, dir) = rig(false);
+        // saved by an earlier run that closed before its push: in the store, no push armed
+        store.merge_remote(&H::parse_history(r#"{"a":{"ep":5,"pos":9,"updated":2000,"watched":[4]}}"#).unwrap());
+        *net.content.lock().unwrap() = Some(r#"{"a":{"ep":4,"pos":1,"updated":1000,"watched":[3]}}"#.into());
+        g.poll().await.unwrap();
+        tokio::time::sleep(THR + Duration::from_millis(250)).await;
+        assert_eq!(net.count("PATCH"), 1);
+        let sent: Value = serde_json::from_str(net.content.lock().unwrap().as_ref().unwrap()).unwrap();
+        assert_eq!(sent["a"]["ep"], json!(5));
+        assert_eq!(sent["a"]["watched"], json!([3, 4]));
+        g.poll().await.unwrap();
+        g.poll().await.unwrap(); // unchanged: answered by 304
+        tokio::time::sleep(THR + Duration::from_millis(250)).await;
+        assert_eq!(net.count("PATCH"), 1);
+        assert!(net.count("304") >= 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ties_do_not_count_as_ahead() {
+        let h = |s: &str| H::parse_history(s).unwrap();
+        let a = h(r#"{"a":{"pos":1,"updated":5,"watched":[1]}}"#);
+        assert!(!H::is_ahead(&a, &h(r#"{"a":{"pos":2,"updated":5,"watched":[1,2]}}"#)));
+        assert!(H::is_ahead(&a, &h(r#"{"a":{"pos":2,"updated":9,"watched":[2]}}"#)), "watched episode missing there");
+        assert!(!H::is_ahead(&a, &h(r#"{"a":{"deleted":true,"updated":9}}"#)));
+        assert!(H::is_ahead(&a, &h("{}")));
     }
 
     #[tokio::test(flavor = "multi_thread")]

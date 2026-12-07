@@ -145,6 +145,23 @@ pub fn merge_hist(a: &History, b: &History) -> History {
     out
 }
 
+/// True when `local` holds something `remote` lacks (missing series, newer record, newer skip, extra watched
+/// episode), i.e. a push is still owed. Ties never count, so two devices cannot push back and forth forever.
+pub fn is_ahead(local: &History, remote: &History) -> bool {
+    local.iter().any(|(slug, v)| {
+        let Some(l) = rec(v) else { return false };
+        let Some(r) = remote.get(slug).and_then(rec) else { return true };
+        if updated_of(l) > updated_of(r) || skip_t(l) > skip_t(r) {
+            return true;
+        }
+        if is_deleted(l) || is_deleted(r) {
+            return false;
+        }
+        let theirs = watched_of(r);
+        watched_of(l).iter().any(|e| !theirs.contains(e))
+    })
+}
+
 pub fn resume_target(r: &Map<String, Value>) -> ResumeTarget {
     let ep = as_f64(r.get("ep")).map(|x| x as i64).unwrap_or(0);
     let url = as_str(r.get("url")).map(|s| s.to_string());

@@ -193,15 +193,28 @@ pub fn run() {
                 mini: Mutex::new(MiniState::default()),
             });
 
-            // refresh the YouTube catalog and pull the gist in the background
+            // refresh the catalogs in the background
             {
-                let (yt, hd, hdr, fa, net, gist) = (yt.clone(), hd.clone(), hdr.clone(), fa.clone(), net.clone(), gist.clone());
+                let (yt, hd, hdr, fa, net) = (yt.clone(), hd.clone(), hdr.clone(), fa.clone(), net.clone());
                 tauri::async_runtime::spawn(async move {
                     yt.refresh(&net).await;
                     hd.refresh(&net).await;
                     hdr.refresh(&net).await;
                     fa.refresh(&net).await;
+                });
+            }
+            // history: pull now, then keep asking while the window is on screen
+            if !selftest {
+                let (gist, h) = (gist.clone(), handle.clone());
+                tauri::async_runtime::spawn(async move {
                     let _ = gist.pull().await;
+                    loop {
+                        tokio::time::sleep(gist.backoff(gist::POLL_EVERY)).await;
+                        let minimized = h.get_webview_window("main").and_then(|w| w.is_minimized().ok()).unwrap_or(false);
+                        if !minimized {
+                            let _ = gist.poll().await;
+                        }
+                    }
                 });
             }
             // events: pull what the other devices logged (and push ours), best effort
@@ -260,13 +273,27 @@ pub fn run() {
                         }
                     }
                 }
+                // back at the PC: show what the phone did right away
+                WindowEvent::Focused(true) => {
+                    let g = app.state::<AppState>().gist.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = g.poll().await;
+                    });
+                }
                 WindowEvent::CloseRequested { .. } => {
-                    // best effort: push the events log before the process goes (3 s at most)
+                    // best effort: push the history and the events log before the process goes (3 s at most)
                     {
                         let st = app.state::<AppState>();
-                        if st.events.is_dirty() {
-                            let es = st.events_sync.clone();
-                            let _ = tauri::async_runtime::block_on(async move { tokio::time::timeout(std::time::Duration::from_secs(3), es.sync()).await });
+                        let (hist, ev) = (st.gist.is_dirty(), st.events.is_dirty());
+                        if hist || ev {
+                            let (g, es) = (st.gist.clone(), st.events_sync.clone());
+                            let both = async move {
+                                tokio::join!(
+                                    async { if hist { let _ = g.push().await; } },
+                                    async { if ev { let _ = es.sync().await; } }
+                                )
+                            };
+                            let _ = tauri::async_runtime::block_on(async move { tokio::time::timeout(std::time::Duration::from_secs(3), both).await });
                         }
                     }
                     // leave mini mode first so window-state saves the normal bounds

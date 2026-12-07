@@ -211,6 +211,22 @@ describe('PlayerController', () => {
     c.destroy()
   })
 
+  it('a paused player saves once, then leaves the record alone (another device may have moved on)', async () => {
+    const { a7, calls } = makeA7()
+    const eng = new FakeEngine()
+    const c = new PlayerController(a7, eng, props({ ep: 2 }))
+    void c.start()
+    await vi.advanceTimersByTimeAsync(300)
+    eng.snap.pos = 400
+    eng.snap.playing = false
+    await vi.advanceTimersByTimeAsync(5200)
+    expect(calls.progress.at(-1)).toMatchObject({ pos: 400, ep: 2 })
+    const n = calls.progress.length
+    await vi.advanceTimersByTimeAsync(30000)
+    c.destroy()
+    expect(calls.progress.length).toBe(n)
+  })
+
   describe('per-episode OP/ED (YouTube catalog)', () => {
     const yt = (e: Partial<PlayerProps['episodes'][number]>, over: Partial<PlayerProps> = {}) =>
       props({

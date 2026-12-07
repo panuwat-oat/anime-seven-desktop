@@ -66,9 +66,10 @@ impl HistoryStore {
     pub fn delete(&self, slug: &str) {
         self.mutate(Some(true), |h| H::delete_in(h, slug, now_ms()));
     }
-    /// Used by sync after merging; does not trigger a push.
-    pub fn replace_all(&self, map: History) {
-        self.mutate(None, |_| map);
+    /// Used by sync: merge what the gist holds, under the store lock so a save made meanwhile is never lost.
+    /// Does not trigger a push.
+    pub fn merge_remote(&self, remote: &History) {
+        self.mutate(None, |h| H::merge_hist(h, remote));
     }
 
     fn mutate(&self, push: Option<bool>, f: impl FnOnce(&History) -> History) {
