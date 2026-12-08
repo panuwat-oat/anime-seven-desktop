@@ -7,6 +7,8 @@
   var lastKey = '', lastAt = 0;
   setInterval(function () {
     var m = document.getElementById('movie_player');
+    // the catalog is Thai dub and the app has no caption button: YouTube may turn (auto) captions on by itself
+    if (m && m.isSubtitlesOn && m.isSubtitlesOn()) m.toggleSubtitles();
     if (!m || !m.getAvailableQualityLevels || !m.setPlaybackQualityRange) return;
     var levels = m.getAvailableQualityLevels().filter(function (q) { return q !== 'auto'; });
     if (!levels.length) return;
