@@ -1,7 +1,5 @@
-# Builds the Windows installer and the macOS app (Apple Silicon), commits the version bump to master and creates
-# a DRAFT release vX with latest.json for the in-app updater. tools/release-ci.sh (in the helper project) starts
-# this together with the Android workflow and publishes both drafts only when both succeeded.
-# Secret (set by the owner, never committed): TAURI_SIGNING_PRIVATE_KEY (the updater key; its password is empty).
+# Builds the Windows installer and publishes release vX with latest.json for the in-app updater, then starts
+# add-mac.yml, which adds the Mac build to the same release. Started by tools/auto-release.sh in anime-seven-app.
 name: release
 
 on:
@@ -20,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # starts add-mac.yml
 
 concurrency:
   group: release
@@ -44,15 +43,7 @@ jobs:
 
   build:
     needs: check
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: windows-latest
-            args: ""
-          - os: macos-latest
-            args: "--bundles app,dmg"
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -65,9 +56,7 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
-      - name: Tests
-        if: runner.os == 'macOS'
-        run: npm test
+      - run: npm test
       - run: node tools/bump-version.mjs "$VER"
         shell: bash
       - name: Build
@@ -79,23 +68,16 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY=$(printf '%s' "$RAW_KEY" | tr -cd 'A-Za-z0-9+/=')
           echo "::add-mask::$TAURI_SIGNING_PRIVATE_KEY"
           export TAURI_SIGNING_PRIVATE_KEY
-          npx tauri build ${{ matrix.args }}
+          npx tauri build
         shell: bash
       - name: Collect
         shell: bash
         run: |
           mkdir out
           B=src-tauri/target/release/bundle
-          if [ "$RUNNER_OS" = Windows ]; then
-            EXE="$B/nsis/Anime Seven_${VER}_x64-setup.exe"
-            cp "$EXE" "out/AnimeSeven-Setup-$VER.exe"
-            cp "$EXE.sig" "out/windows.sig"
-          else
-            TGZ="$B/macos/Anime Seven.app.tar.gz"
-            cp "$TGZ" "out/AnimeSeven-$VER-mac-arm64.app.tar.gz"
-            cp "$TGZ.sig" "out/mac.sig"
-            cp "$B/dmg/Anime Seven_${VER}_aarch64.dmg" "out/AnimeSeven-$VER-mac-arm64.dmg"
-          fi
+          EXE="$B/nsis/Anime Seven_${VER}_x64-setup.exe"
+          cp "$EXE" "out/AnimeSeven-Setup-$VER.exe"
+          cp "$EXE.sig" "out/windows.sig"
           ls -la out
       - uses: actions/upload-artifact@v4
         with:
@@ -123,30 +105,32 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "chore: release $VER"
-          git push origin HEAD:master
+          # master may have moved during the build
+          git push origin HEAD:master || { git fetch --unshallow origin master; git rebase FETCH_HEAD; git push origin HEAD:master; }
       - name: latest.json
         env:
           NOTES: ${{ inputs.notes }}
           DL: https://github.com/${{ github.repository }}/releases/download/v${{ inputs.version }}
         run: |
-          WSIG="$(cat bundles/windows.sig)" MSIG="$(cat bundles/mac.sig)" node -e '
+          WSIG="$(cat bundles/windows.sig)" node -e '
           const e = process.env
           const j = {
             version: e.VER, notes: e.NOTES, pub_date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
             platforms: {
               "windows-x86_64": { signature: e.WSIG.trim(), url: `${e.DL}/AnimeSeven-Setup-${e.VER}.exe` },
-              "darwin-aarch64": { signature: e.MSIG.trim(), url: `${e.DL}/AnimeSeven-${e.VER}-mac-arm64.app.tar.gz` },
             },
           }
           require("fs").writeFileSync("bundles/latest.json", JSON.stringify(j, null, 2))'
           rm bundles/*.sig
           ls -la bundles
-      - name: Draft release
+      - name: Release Windows now, Mac follows
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
         run: |
           printf '%s\n' "$NOTES" > notes.md
-          gh release create "v$VER" bundles/* --draft --target "$(git rev-parse HEAD)" \
+          # tag the commit that was built, so later pushes still count as unreleased
+          gh release create "v$VER" bundles/* --latest --target "$GITHUB_SHA" \
             --title "v$VER" --notes-file notes.md
+          gh workflow run add-mac.yml --ref master -f tag="v$VER"

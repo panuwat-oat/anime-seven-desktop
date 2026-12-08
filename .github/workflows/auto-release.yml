@@ -1,0 +1,15 @@
+name: auto-release
+# A code push to master starts the shared release of both apps in anime-seven-app.
+# Put [skip ci] in the commit message to push without releasing.
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["docs/**", "tools/**", ".github/**", "**.md", "src-tauri/resources/*.json"]
+permissions: {}
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: gh workflow run auto-release.yml -R panuwat-oat/anime-seven-app --ref master
