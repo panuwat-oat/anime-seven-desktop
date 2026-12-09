@@ -8,6 +8,13 @@ describe('sync alert', () => {
     expect(syncCauseOf('GitHub 403: rate limit').reconnect).toBe(false)
     expect(syncCauseOf('GitHub raw 502').short).toBe('GitHub ไม่ตอบ (502)')
     expect(syncCauseOf(NO_NETWORK).reconnect).toBe(false)
+    expect(syncCauseOf('เน็ตต่อ GitHub ไม่ได้')).toMatchObject({ short: 'เน็ตต่อ GitHub ไม่ได้', reconnect: false })
+  })
+
+  it('knows the Firebase causes', () => {
+    expect(NO_NETWORK).toBe('เน็ตต่อ Firebase ไม่ได้')
+    expect(syncCauseOf('ต้องล็อกอินใหม่')).toEqual({ short: 'ต้องล็อกอินใหม่', hint: 'ล็อกอินในตั้งค่า', reconnect: true })
+    expect(syncCauseOf('Firebase 503: unavailable')).toEqual({ short: 'Firebase ไม่ตอบ (503)', hint: 'จะลองใหม่เอง', reconnect: false })
   })
 
   it('keeps the problem while retrying; only a real sync counts as recovered', () => {

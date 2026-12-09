@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { HEALTHY, nextHealth, type SyncHealth } from '../lib/syncAlert'
-import { DEFAULT_SETTINGS, type History, type Settings, type SyncState, type UpdateState } from '../shared-types'
+import { DEFAULT_SETTINGS, type FbInfo, type History, type Settings, type SyncState, type UpdateState } from '../shared-types'
 
 interface AppData {
   history: History
@@ -8,6 +8,8 @@ interface AppData {
   sync: SyncState
   /** Is sync working? Keeps the problem while a retry runs. */
   syncHealth: SyncHealth
+  /** Google sign-in state (null until the first answer). */
+  fb: FbInfo | null
   update: UpdateState
   settings: Settings
   setSettings: (p: Partial<Settings>) => void
@@ -21,6 +23,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [sync, setSync] = useState<SyncState>({ kind: 'Off' })
   const [syncHealth, setSyncHealth] = useState<SyncHealth>(HEALTHY)
   useEffect(() => setSyncHealth((h) => nextHealth(h, sync, Date.now())), [sync])
+  const [fb, setFb] = useState<FbInfo | null>(null)
   const [update, setUpdate] = useState<UpdateState>({ kind: 'Idle' })
   const [settings, setSettingsState] = useState<Settings>(DEFAULT_SETTINGS)
 
@@ -33,9 +36,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setHistoryReady(true)
     }).catch(() => live && setHistoryReady(true))
     a7.sync.state().then((s) => live && setSync(s)).catch(() => undefined)
+    a7.fb.info().then((i) => live && setFb(i)).catch(() => undefined)
     a7.update.state().then((s) => live && setUpdate(s)).catch(() => undefined)
     a7.settings.get().then((s) => live && setSettingsState(s)).catch(() => undefined)
-    const offs = [a7.onHistory(setHistory), a7.onSync(setSync), a7.onUpdate(setUpdate)]
+    const offs = [a7.onHistory(setHistory), a7.onSync(setSync), a7.onFb(setFb), a7.onUpdate(setUpdate)]
     // Check GitHub Releases on its own: 5 s after start, then every 6 h. The toast shows the result.
     const checkUpdate = () => void a7.update.check().catch(() => undefined)
     const firstCheck = window.setTimeout(checkUpdate, 5000)
@@ -54,6 +58,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       historyReady,
       sync,
       syncHealth,
+      fb,
       update,
       settings,
       setSettings: (p) => {
@@ -61,7 +66,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         window.a7.settings.set(p).then(setSettingsState).catch(() => undefined)
       }
     }),
-    [history, historyReady, sync, syncHealth, update, settings]
+    [history, historyReady, sync, syncHealth, fb, update, settings]
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

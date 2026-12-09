@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  ChartColumn, ChevronRight, Clapperboard, Cloud, CloudOff, Gauge, Keyboard, Link2Off, PictureInPicture2, RefreshCw, SkipForward, Trash2, TriangleAlert, Check
+  ChartColumn, ChevronRight, Clapperboard, Cloud, CloudOff, Gauge, Keyboard, LogOut, CloudAlert, PictureInPicture2, RefreshCw, SkipForward, Trash2, TriangleAlert, Check
 } from 'lucide-react'
 import { useAppData } from '../hooks/appData'
 import { hhmm, liveCount } from '../lib/format'
@@ -13,8 +13,8 @@ import { Dialog } from '../components/Dialog'
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
 
 export function SettingsScreen() {
-  const { sync, update, settings, setSettings, history } = useAppData()
-  const [connect, setConnect] = useState(false)
+  const { sync, fb, update, settings, setSettings, history } = useAppData()
+  const [connect, setConnect] = useState<null | 'login' | 'migrate'>(null)
   const [keys, setKeys] = useState(false)
   const [confirmOff, setConfirmOff] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
@@ -22,7 +22,7 @@ export function SettingsScreen() {
   const [rateMenu, setRateMenu] = useState<{ x: number; y: number } | null>(null)
   const rateBtn = useRef<HTMLButtonElement>(null)
   const count = liveCount(history)
-  useEffect(() => onConnectRequest(() => setConnect(true)), [])
+  useEffect(() => onConnectRequest(() => setConnect('login')), [])
   const version = window.a7.appVersion()
 
   // stats log: the "เก็บสถิติการดู" switch is the latest `config` event (default on)
@@ -70,33 +70,56 @@ export function SettingsScreen() {
       <div className="grp">
         <h4>ซิงก์ประวัติข้ามเครื่อง</h4>
         <div className="box">
-          {sync.kind === 'Off' ? (
-            <Item icon={<CloudOff size={20} />} title="GitHub Gist · ยังไม่เชื่อม" sub="เชื่อมเพื่อใช้ประวัติร่วมกับมือถือและสคริปต์ · ต้องใช้ GitHub token สิทธิ์ gist">
-              <button className="btn sm" onClick={() => setConnect(true)}>เชื่อมซิงก์</button>
+          {fb?.needsRelogin ? (
+            <Item
+              icon={<CloudOff size={20} style={{ color: 'var(--err)' }} />}
+              title="ต้องล็อกอินใหม่"
+              sub={`${fb.email ? `${fb.email} · ` : ''}สิทธิ์หมดอายุ · ประวัติยังอยู่ในเครื่อง`}
+            >
+              <button className="btn sm" onClick={() => setConnect('login')}>ล็อกอินใหม่</button>
             </Item>
-          ) : (
+          ) : fb?.signedIn && fb.hasGistToken && !fb.migrating ? (
+            <Item
+              icon={<CloudAlert size={20} style={{ color: '#F59E0B' }} />}
+              title="ย้ายประวัติเก่ายังไม่ครบ"
+              sub={`${fb.email ? `${fb.email} · ` : ''}ดึงประวัติจาก gist ไม่ได้ · ประวัติใหม่ซิงก์ผ่าน Google แล้ว`}
+            >
+              <button className="btn sm sec" onClick={() => setConnect('migrate')}>ลองอีกครั้ง</button>
+            </Item>
+          ) : fb?.signedIn ? (
             <>
               <Item
                 icon={sync.kind === 'Error' ? <CloudOff size={20} style={{ color: 'var(--err)' }} /> : <Cloud size={20} />}
-                title={
-                  sync.kind === 'Syncing' ? 'กำลังซิงก์…' : sync.kind === 'Error' ? 'ซิงก์ไม่สำเร็จ' : 'GitHub Gist · เชื่อมแล้ว'
-                }
+                title={sync.kind === 'Syncing' ? 'กำลังซิงก์…' : sync.kind === 'Error' ? 'ซิงก์ไม่สำเร็จ' : `เชื่อมแล้ว${fb.email ? ` · ${fb.email}` : ''}`}
                 sub={
                   sync.kind === 'Error'
                     ? `${sync.message} · ใช้ข้อมูลในเครื่องไปก่อน`
                     : sync.kind === 'Idle' && sync.lastSyncMs > 0
-                      ? `ซิงก์ล่าสุด ${hhmm(sync.lastSyncMs)} · ${count} เรื่อง · ใช้ gist เดียวกับมือถือและสคริปต์`
-                      : `เชื่อมแล้ว · ${count} เรื่อง`
+                      ? `บัญชี Google · ซิงก์ล่าสุด ${hhmm(sync.lastSyncMs)} · ${count} เรื่อง`
+                      : `บัญชี Google · ${count} เรื่อง`
                 }
               >
                 <button className="btn sm sec" disabled={sync.kind === 'Syncing'} onClick={() => void window.a7.sync.pull().catch(() => undefined)}>
                   {sync.kind === 'Error' ? 'ลองใหม่' : 'ซิงก์ตอนนี้'}
                 </button>
               </Item>
-              <Item icon={<Link2Off size={20} />} title="ยกเลิกการเชื่อม" sub="ลบ token ออกจากเครื่องนี้ · ประวัติที่ซิงก์ไปแล้วยังอยู่ใน gist">
-                <button className="btn sm ghost danger" onClick={() => setConfirmOff(true)}>ยกเลิกการเชื่อม</button>
+              <Item icon={<LogOut size={20} />} title="ออกจากระบบ" sub="ประวัติในเครื่องนี้ยังอยู่ แต่จะไม่ซิงก์กับเครื่องอื่นจนกว่าจะล็อกอินใหม่">
+                <button className="btn sm ghost danger" onClick={() => setConfirmOff(true)}>ออกจากระบบ</button>
               </Item>
             </>
+          ) : sync.kind === 'Off' ? (
+            <Item icon={<CloudOff size={20} />} title="ยังไม่เชื่อมซิงก์" sub="ล็อกอินด้วย Google เพื่อใช้ประวัติร่วมกับมือถือและทีวี">
+              <button className="btn sm" onClick={() => setConnect('login')}>ล็อกอิน</button>
+            </Item>
+          ) : (
+            // old GitHub gist link still working (not signed in with Google yet)
+            <Item
+              icon={sync.kind === 'Error' ? <CloudOff size={20} style={{ color: 'var(--err)' }} /> : <Cloud size={20} />}
+              title={sync.kind === 'Syncing' ? 'กำลังซิงก์…' : sync.kind === 'Error' ? 'ซิงก์ไม่สำเร็จ' : 'GitHub Gist · เชื่อมแล้ว'}
+              sub={sync.kind === 'Error' ? `${sync.message} · ใช้ข้อมูลในเครื่องไปก่อน` : `${count} เรื่อง · ล็อกอินด้วย Google เพื่อย้ายไปซิงก์แบบใหม่`}
+            >
+              <button className="btn sm" onClick={() => setConnect('login')}>ล็อกอิน</button>
+            </Item>
           )}
         </div>
       </div>
@@ -138,7 +161,7 @@ export function SettingsScreen() {
       <div className="grp">
         <h4>ข้อมูลของฉัน</h4>
         <div className="box">
-          <Item icon={<ChartColumn size={20} />} title="เก็บสถิติการดู" sub="เวลาดู แนว พฤติกรรม คำค้นหา · ซิงก์กับเครื่องอื่นผ่าน gist · เก็บแค่ในบัญชีของคุณ">
+          <Item icon={<ChartColumn size={20} />} title="เก็บสถิติการดู" sub={`เวลาดู แนว พฤติกรรม คำค้นหา · ${fb?.signedIn ? 'ซิงก์ผ่านบัญชี Google' : 'ซิงก์กับเครื่องอื่นผ่าน gist'} · เก็บแค่ในบัญชีของคุณ`}>
             <Switch on={collect} label="เก็บสถิติการดู" onChange={changeCollect} />
           </Item>
           <Item icon={<Trash2 size={20} />} title="ลบสถิติทั้งหมด" sub="ประวัติการดูยังอยู่ ลบแค่สถิติ (ทุกเครื่องที่ซิงก์)">
@@ -147,21 +170,21 @@ export function SettingsScreen() {
         </div>
       </div>
 
-      {connect && <ConnectDialog onClose={() => setConnect(false)} />}
+      {connect && <ConnectDialog startAt={connect} onClose={() => setConnect(null)} />}
       {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
       {confirmOff && (
-        <Dialog title="ยกเลิกการเชื่อมซิงก์?" onClose={() => setConfirmOff(false)} width={460} labelledBy="off-title">
-          <p className="sub-h lh">แอปจะลบ token ออกจากเครื่องนี้ ประวัติในเครื่องยังอยู่ แต่จะไม่ซิงก์กับมือถือหรือสคริปต์จนกว่าจะเชื่อมใหม่</p>
+        <Dialog title="ออกจากระบบ?" onClose={() => setConfirmOff(false)} width={460} labelledBy="off-title">
+          <p className="sub-h lh">ประวัติในเครื่องนี้ยังอยู่ แต่จะไม่ซิงก์กับมือถือและทีวีจนกว่าจะล็อกอินใหม่</p>
           <div className="dlg-acts">
             <button className="btn ghost" onClick={() => setConfirmOff(false)} data-autofocus>ยกเลิก</button>
             <button
               className="btn danger-fill"
               onClick={() => {
                 setConfirmOff(false)
-                void window.a7.sync.disconnect()
+                void window.a7.fb.signOut().catch(() => undefined)
               }}
             >
-              ยกเลิกการเชื่อม
+              ออกจากระบบ
             </button>
           </div>
         </Dialog>

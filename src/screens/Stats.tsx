@@ -109,7 +109,7 @@ export function StatsScreen({ flash }: { flash: FlashFn }) {
   }
   const copyPrompt = async () => {
     try {
-      await navigator.clipboard.writeText(claudePrompt(info?.gistId ?? null))
+      await navigator.clipboard.writeText(claudePrompt(info))
       flash('วางใน Claude ได้เลย', { title: 'คัดลอกแล้ว', tone: 'ok', ms: 4000 })
     } catch (e) {
       flash(errorText(e), { title: 'คัดลอกไม่ได้' })
@@ -250,7 +250,7 @@ export function StatsScreen({ flash }: { flash: FlashFn }) {
       </div>
 
       <div className="stt-note" style={{ marginTop: 14 }}>
-        ข้อมูลจากมือถือและคอม{since ? ` · เก็บตั้งแต่ ${since}` : ''} · {info?.count ?? events.length} รายการ · ซิงก์ผ่าน gist แยกจากประวัติ · ปิดการเก็บ / ลบสถิติ ได้ที่ตั้งค่า
+        ข้อมูลจากมือถือและคอม{since ? ` · เก็บตั้งแต่ ${since}` : ''} · {info?.count ?? events.length} รายการ · {info?.firebase ? 'ซิงก์ผ่านบัญชี Google' : 'ซิงก์ผ่าน gist แยกจากประวัติ'} · ปิดการเก็บ / ลบสถิติ ได้ที่ตั้งค่า
       </div>
 
       {menu && (

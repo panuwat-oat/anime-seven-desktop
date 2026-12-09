@@ -518,11 +518,13 @@ export function rawJson(events: readonly StatEvent[]): string {
   return JSON.stringify([...afterClear(events)].sort(cmpEv), null, 1)
 }
 
-/** Text copied for Claude. `gistId` null = events sync is off: the user attaches the exported JSON instead. */
-export function claudePrompt(gistId: string | null): string {
-  const first = gistId
-    ? `สรุปรสนิยมการดูอนิเมะของฉันจาก log ดิบใน GitHub gist ${gistId} (ไฟล์ anime-seven-events-*.jsonl, อ่านด้วย \`gh api gists/${gistId}\`; รูปแบบอยู่ใน anime-seven-events-README.md)`
-    : 'สรุปรสนิยมการดูอนิเมะของฉันจากไฟล์ JSON ที่แนบ (ส่งออก "ข้อมูลดิบทั้งหมด" จากแอป Anime Seven)'
+/** Text copied for Claude. Signed in with Firebase: read the log with the firebase CLI; gist id: gh; neither: the user attaches the exported JSON. */
+export function claudePrompt(info: { firebase?: boolean; uid?: string | null; gistId?: string | null } | null): string {
+  const first = info?.firebase && info.uid
+    ? `สรุปรสนิยมการดูอนิเมะของฉันจาก log ดิบใน Firebase (อ่านด้วย \`firebase database:get /users/${info.uid}/events --project anime-seven-sync\`; แต่ละ event มี type, t, slug, sec ฯลฯ)`
+    : info?.gistId
+      ? `สรุปรสนิยมการดูอนิเมะของฉันจาก log ดิบใน GitHub gist ${info.gistId} (ไฟล์ anime-seven-events-*.jsonl, อ่านด้วย \`gh api gists/${info.gistId}\`; รูปแบบอยู่ใน anime-seven-events-README.md)`
+      : 'สรุปรสนิยมการดูอนิเมะของฉันจากไฟล์ JSON ที่แนบ (ส่งออก "ข้อมูลดิบทั้งหมด" จากแอป Anime Seven)'
   return `${first}\nอยากรู้: แนวที่ชอบจริง (ดูนาน/ดูจบ ไม่ใช่แค่เปิด), เรื่องที่ติดงอมแงม, ช่วงเวลาที่ดู, พฤติกรรม (ข้าม OP, ความเร็ว, ดูจบไหม, เปิดแล้วเลิก), คำที่ค้นบ่อย และแนะนำเรื่องที่น่าจะชอบต่อ`
 }
 
