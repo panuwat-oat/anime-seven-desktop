@@ -1,4 +1,6 @@
 fn main() {
+    // the TV client secret is compiled in with option_env!; rebuild when it changes
+    println!("cargo:rerun-if-env-changed=GOOGLE_TV_CLIENT_SECRET");
     // Every app command is listed so it can be granted per window: `cf_report` is called from a remote page (the
     // hidden Cloudflare window) and must not be reachable from anywhere else, and the main window gets the rest.
     const COMMANDS: &[&str] = &[
@@ -21,6 +23,13 @@ fn main() {
         "sync_disconnect",
         "sync_pull",
         "sync_state",
+        "fb_info",
+        "fb_login_start",
+        "fb_login_wait",
+        "fb_login_cancel",
+        "fb_login_test",
+        "fb_migrate",
+        "fb_sign_out",
         "settings_get",
         "settings_set",
         "update_check",

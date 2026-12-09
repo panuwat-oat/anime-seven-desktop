@@ -103,7 +103,7 @@ struct Seen {
     remote: H::History,
 }
 
-type StateListener = Arc<dyn Fn(&SyncState) + Send + Sync>;
+pub type StateListener = Arc<dyn Fn(&SyncState) + Send + Sync>;
 
 pub struct GistSync {
     store: Arc<HistoryStore>,
@@ -170,6 +170,38 @@ impl GistSync {
         if let Some(l) = self.listener.lock().unwrap().clone() {
             l(&s);
         }
+    }
+
+    /// Re-derive Off/Idle from the credentials after something else changed them (a finished migration, a sign-out).
+    pub fn resync_state(&self) {
+        if self.disabled {
+            return;
+        }
+        let on = self.secrets.token().is_some() && self.secrets.gist_id().is_some();
+        let cur = self.state();
+        if on && cur == SyncState::Off {
+            self.set_state(SyncState::Idle { last_sync_ms: 0 });
+        } else if !on && cur != SyncState::Off {
+            self.disconnect_quiet();
+        }
+    }
+
+    fn disconnect_quiet(&self) {
+        if let Some(t) = self.timer.lock().unwrap().1.take() {
+            t.abort();
+        }
+        self.dirty.store(false, Ordering::SeqCst);
+        *self.seen.lock().unwrap() = None;
+        self.set_state(SyncState::Off);
+    }
+
+    /// Migration: merge what the gist holds into the local store without arming a gist push. Errors are returned.
+    pub async fn pull_only(&self) -> Result<(), String> {
+        if self.disabled || self.secrets.gist_id().is_none() {
+            return Ok(());
+        }
+        let _g = self.lock.lock().await;
+        self.pull_locked().await.map(|_| ())
     }
 
     /// Save token, find (or create) the gist, then pull+push.

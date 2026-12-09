@@ -1,20 +1,24 @@
 import type { SyncState } from '../shared-types'
 
-/** Why sync does not work, in the user's words. `reconnect` = trying again cannot help, a new token can. */
+/** Why sync does not work, in the user's words. `reconnect` = trying again cannot help, a new token / sign-in can. */
 export interface SyncCause {
   short: string
   hint: string
   reconnect: boolean
 }
 
-export const NO_NETWORK = 'เน็ตต่อ GitHub ไม่ได้'
+export const NO_NETWORK = 'เน็ตต่อ Firebase ไม่ได้'
+const NO_NETWORK_GITHUB = 'เน็ตต่อ GitHub ไม่ได้'
 
 export function syncCauseOf(message: string): SyncCause {
   const code = /^GitHub (?:raw )?([0-9]{3})/.exec(message)?.[1]
   if (code === '401' || message === 'No GitHub token') return { short: 'token หมดอายุหรือใช้ไม่ได้', hint: 'ใส่ใหม่ในตั้งค่า', reconnect: true }
   if (code === '404') return { short: 'ไม่เจอที่เก็บประวัติบน GitHub', hint: 'เชื่อมใหม่ในตั้งค่า', reconnect: true }
   if (code) return { short: `GitHub ไม่ตอบ (${code})`, hint: 'จะลองใหม่เอง', reconnect: false }
-  if (message === NO_NETWORK) return { short: message, hint: 'ประวัติยังอยู่ในเครื่อง', reconnect: false }
+  if (message === 'ต้องล็อกอินใหม่') return { short: message, hint: 'ล็อกอินในตั้งค่า', reconnect: true }
+  const fbCode = /^Firebase ([0-9]{3})/.exec(message)?.[1]
+  if (fbCode) return { short: `Firebase ไม่ตอบ (${fbCode})`, hint: 'จะลองใหม่เอง', reconnect: false }
+  if (message === NO_NETWORK || message === NO_NETWORK_GITHUB) return { short: message, hint: 'ประวัติยังอยู่ในเครื่อง', reconnect: false }
   return { short: 'ซิงก์ผิดพลาด', hint: 'จะลองใหม่เอง', reconnect: false }
 }
 

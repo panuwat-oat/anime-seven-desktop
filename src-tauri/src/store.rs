@@ -2,6 +2,7 @@
 use crate::history::{self as H, History, SkipTimes};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -141,7 +142,7 @@ impl SettingsStore {
     }
 }
 
-/// GitHub token + gist id. The real implementation is Windows Credential Manager via `keyring`.
+/// GitHub token + gist ids and the Firebase sign-in. The real implementation is the OS credential store via `keyring`.
 pub trait Secrets: Send + Sync {
     fn token(&self) -> Option<String>;
     fn set_token(&self, v: Option<&str>);
@@ -150,29 +151,49 @@ pub trait Secrets: Send + Sync {
     /// Id of the separate events gist (stats log). Cleared together with the token.
     fn events_gist_id(&self) -> Option<String>;
     fn set_events_gist_id(&self, v: Option<&str>);
+    fn fb_refresh_token(&self) -> Option<String>;
+    fn set_fb_refresh_token(&self, v: Option<&str>);
+    fn fb_uid(&self) -> Option<String>;
+    fn set_fb_uid(&self, v: Option<&str>);
+    fn fb_email(&self) -> Option<String>;
+    fn set_fb_email(&self, v: Option<&str>);
     fn clear(&self) {
         self.set_token(None);
         self.set_gist_id(None);
         self.set_events_gist_id(None);
     }
+    /// Everything the Firebase sign-in stored (the GitHub side is left alone).
+    fn clear_firebase(&self) {
+        self.set_fb_refresh_token(None);
+        self.set_fb_uid(None);
+        self.set_fb_email(None);
+    }
+    /// The old gist sync after a finished migration: token + both gist ids.
+    fn clear_gist(&self) {
+        self.clear();
+    }
 }
 
 pub struct KeyringSecrets {
     service: &'static str,
-    cache: Mutex<(Option<Option<String>>, Option<Option<String>>, Option<Option<String>>)>,
+    /// Per entry name: None = not read yet, Some(None) = known empty.
+    cache: Mutex<HashMap<&'static str, Option<String>>>,
 }
 
 impl KeyringSecrets {
     pub fn new() -> Self {
-        KeyringSecrets { service: "anime-seven-desktop", cache: Mutex::new((None, None, None)) }
+        // a debug run against the Firebase emulator must never see (or migrate away) the real GitHub token
+        let service = if crate::firebase::config::emulator().is_some() { "anime-seven-desktop-emulator" } else { "anime-seven-desktop" };
+        KeyringSecrets { service, cache: Mutex::new(HashMap::new()) }
     }
     fn entry(&self, name: &str) -> Option<keyring::Entry> {
         keyring::Entry::new(self.service, name).ok()
     }
-    fn read(&self, name: &str) -> Option<String> {
-        self.entry(name)?.get_password().ok().filter(|s| !s.is_empty())
+    fn get(&self, name: &'static str) -> Option<String> {
+        let mut c = self.cache.lock().unwrap();
+        c.entry(name).or_insert_with(|| self.entry(name)?.get_password().ok().filter(|s| !s.is_empty())).clone()
     }
-    fn write(&self, name: &str, v: Option<&str>) {
+    fn put(&self, name: &'static str, v: Option<&str>) {
         if let Some(e) = self.entry(name) {
             match v {
                 Some(s) => {
@@ -183,56 +204,99 @@ impl KeyringSecrets {
                 }
             }
         }
+        self.cache.lock().unwrap().insert(name, v.map(|s| s.to_string()));
     }
 }
 
 impl Secrets for KeyringSecrets {
     fn token(&self) -> Option<String> {
-        let mut c = self.cache.lock().unwrap();
-        c.0.get_or_insert_with(|| self.read("github-token")).clone()
+        self.get("github-token")
     }
     fn set_token(&self, v: Option<&str>) {
-        self.write("github-token", v);
-        self.cache.lock().unwrap().0 = Some(v.map(|s| s.to_string()));
+        self.put("github-token", v);
     }
     fn gist_id(&self) -> Option<String> {
-        let mut c = self.cache.lock().unwrap();
-        c.1.get_or_insert_with(|| self.read("gist-id")).clone()
+        self.get("gist-id")
     }
     fn set_gist_id(&self, v: Option<&str>) {
-        self.write("gist-id", v);
-        self.cache.lock().unwrap().1 = Some(v.map(|s| s.to_string()));
+        self.put("gist-id", v);
     }
     fn events_gist_id(&self) -> Option<String> {
-        let mut c = self.cache.lock().unwrap();
-        c.2.get_or_insert_with(|| self.read("events-gist-id")).clone()
+        self.get("events-gist-id")
     }
     fn set_events_gist_id(&self, v: Option<&str>) {
-        self.write("events-gist-id", v);
-        self.cache.lock().unwrap().2 = Some(v.map(|s| s.to_string()));
+        self.put("events-gist-id", v);
+    }
+    fn fb_refresh_token(&self) -> Option<String> {
+        self.get("fb-refresh-token")
+    }
+    fn set_fb_refresh_token(&self, v: Option<&str>) {
+        self.put("fb-refresh-token", v);
+    }
+    fn fb_uid(&self) -> Option<String> {
+        self.get("fb-uid")
+    }
+    fn set_fb_uid(&self, v: Option<&str>) {
+        self.put("fb-uid", v);
+    }
+    fn fb_email(&self) -> Option<String> {
+        self.get("fb-email")
+    }
+    fn set_fb_email(&self, v: Option<&str>) {
+        self.put("fb-email", v);
     }
 }
 
 #[derive(Default)]
-pub struct MemSecrets(Mutex<(Option<String>, Option<String>, Option<String>)>);
+pub struct MemSecrets(Mutex<HashMap<&'static str, String>>);
+impl MemSecrets {
+    fn get(&self, k: &'static str) -> Option<String> {
+        self.0.lock().unwrap().get(k).cloned()
+    }
+    fn put(&self, k: &'static str, v: Option<&str>) {
+        let mut m = self.0.lock().unwrap();
+        match v {
+            Some(s) => m.insert(k, s.to_string()),
+            None => m.remove(k),
+        };
+    }
+}
 impl Secrets for MemSecrets {
     fn token(&self) -> Option<String> {
-        self.0.lock().unwrap().0.clone()
+        self.get("github-token")
     }
     fn set_token(&self, v: Option<&str>) {
-        self.0.lock().unwrap().0 = v.map(|s| s.to_string());
+        self.put("github-token", v);
     }
     fn gist_id(&self) -> Option<String> {
-        self.0.lock().unwrap().1.clone()
+        self.get("gist-id")
     }
     fn set_gist_id(&self, v: Option<&str>) {
-        self.0.lock().unwrap().1 = v.map(|s| s.to_string());
+        self.put("gist-id", v);
     }
     fn events_gist_id(&self) -> Option<String> {
-        self.0.lock().unwrap().2.clone()
+        self.get("events-gist-id")
     }
     fn set_events_gist_id(&self, v: Option<&str>) {
-        self.0.lock().unwrap().2 = v.map(|s| s.to_string());
+        self.put("events-gist-id", v);
+    }
+    fn fb_refresh_token(&self) -> Option<String> {
+        self.get("fb-refresh-token")
+    }
+    fn set_fb_refresh_token(&self, v: Option<&str>) {
+        self.put("fb-refresh-token", v);
+    }
+    fn fb_uid(&self) -> Option<String> {
+        self.get("fb-uid")
+    }
+    fn set_fb_uid(&self, v: Option<&str>) {
+        self.put("fb-uid", v);
+    }
+    fn fb_email(&self) -> Option<String> {
+        self.get("fb-email")
+    }
+    fn set_fb_email(&self, v: Option<&str>) {
+        self.put("fb-email", v);
     }
 }
 

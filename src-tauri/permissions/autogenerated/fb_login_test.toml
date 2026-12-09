@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fb-login-test"
+description = "Enables the fb_login_test command without any pre-configured scope."
+commands.allow = ["fb_login_test"]
+
+[[permission]]
+identifier = "deny-fb-login-test"
+description = "Denies the fb_login_test command without any pre-configured scope."
+commands.deny = ["fb_login_test"]

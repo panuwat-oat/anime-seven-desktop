@@ -481,3 +481,6 @@ button.stt-ser:hover{background:var(--surface-2)}
 .stt-empty b{font-size:18px}
 .stt-empty p{color:var(--text-3)}
 @media (max-width:1100px){.stt-tiles{grid-template-columns:repeat(2,1fr)}.stt-grid{grid-template-columns:1fr}}
+
+/* the backend SVG carries its own pixel size: fit it to the box */
+.qrbox svg { display: block; width: 100%; height: 100%; }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fb-login-wait"
+description = "Enables the fb_login_wait command without any pre-configured scope."
+commands.allow = ["fb_login_wait"]
+
+[[permission]]
+identifier = "deny-fb-login-wait"
+description = "Denies the fb_login_wait command without any pre-configured scope."
+commands.deny = ["fb_login_wait"]

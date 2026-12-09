@@ -63,6 +63,7 @@ jobs:
         env:
           RAW_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          GOOGLE_TV_CLIENT_SECRET: ${{ secrets.GOOGLE_TV_CLIENT_SECRET }}
         run: |
           # keep base64 characters only: a secret piped from Windows PowerShell 5.1 carries a BOM and CRLF
           TAURI_SIGNING_PRIVATE_KEY=$(printf '%s' "$RAW_KEY" | tr -cd 'A-Za-z0-9+/=')

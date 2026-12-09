@@ -45,6 +45,7 @@ jobs:
         env:
           RAW_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          GOOGLE_TV_CLIENT_SECRET: ${{ secrets.GOOGLE_TV_CLIENT_SECRET }}
         run: |
           TAURI_SIGNING_PRIVATE_KEY=$(printf '%s' "$RAW_KEY" | tr -cd 'A-Za-z0-9+/=')
           echo "::add-mask::$TAURI_SIGNING_PRIVATE_KEY"
