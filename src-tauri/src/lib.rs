@@ -111,7 +111,11 @@ pub fn run() {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
-            let dir = app.path().app_data_dir()?;
+            let mut dir = app.path().app_data_dir()?;
+            // emulator runs keep their own history / events next to the real ones, never in them
+            if firebase::config::emulator().is_some() {
+                dir = dir.join("emulator");
+            }
             std::fs::create_dir_all(&dir).ok();
 
             let yt = Arc::new(ytcatalog::YtCatalog::new(Some(dir.join("youtube.json"))));

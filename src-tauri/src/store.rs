@@ -182,7 +182,9 @@ pub struct KeyringSecrets {
 
 impl KeyringSecrets {
     pub fn new() -> Self {
-        KeyringSecrets { service: "anime-seven-desktop", cache: Mutex::new(HashMap::new()) }
+        // a debug run against the Firebase emulator must never see (or migrate away) the real GitHub token
+        let service = if crate::firebase::config::emulator().is_some() { "anime-seven-desktop-emulator" } else { "anime-seven-desktop" };
+        KeyringSecrets { service, cache: Mutex::new(HashMap::new()) }
     }
     fn entry(&self, name: &str) -> Option<keyring::Entry> {
         keyring::Entry::new(self.service, name).ok()
