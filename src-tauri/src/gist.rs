@@ -13,8 +13,28 @@ use tauri::async_runtime::JoinHandle;
 pub const API: &str = "https://api.github.com";
 pub const GIST_FILE: &str = "anime-seven-history.json";
 pub const DESCRIPTION: &str = "anime-seven-helper history";
-/// 15 s = 240 PATCH/h while watching; GitHub allows about 500 content writes an hour.
-pub const THROTTLE: Duration = Duration::from_secs(15);
+/// 60 s = 60 PATCH/h while watching. GitHub caps gist writes at 100/h per account (X-RateLimit-Resource: gist_update),
+/// shared by all devices and the events gist - do not lower it.
+pub const THROTTLE: Duration = Duration::from_secs(60);
+
+/// GitHub gist write cap hit (403/429 with `x-ratelimit-remaining: 0`) -> Thai message; None for any other error.
+/// No local-time crate is a dependency, so the reset time is shown as minutes from `now_secs`.
+fn rate_limit_message(status: u16, remaining: Option<&str>, reset: Option<&str>, now_secs: u64) -> Option<String> {
+    if !matches!(status, 403 | 429) || remaining.map(str::trim) != Some("0") {
+        return None;
+    }
+    let mut m = "GitHub จำกัดการซิงก์ 100 ครั้ง/ชม.".to_string();
+    if let Some(r) = reset.and_then(|r| r.trim().parse::<u64>().ok()) {
+        m.push_str(&format!(" จะซิงก์ต่อเองในอีก {} นาที", r.saturating_sub(now_secs).div_ceil(60).max(1)));
+    }
+    Some(m)
+}
+
+fn rate_limit_err(status: u16, h: &reqwest::header::HeaderMap) -> Option<String> {
+    let g = |k: &str| h.get(k).and_then(|v| v.to_str().ok());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    rate_limit_message(status, g("x-ratelimit-remaining"), g("x-ratelimit-reset"), now)
+}
 /// How often an open window asks the gist for news (conditional GET: an unchanged gist costs no rate limit).
 pub const POLL_EVERY: Duration = Duration::from_secs(20);
 /// Longest wait between attempts while GitHub keeps failing.
@@ -277,7 +297,7 @@ impl GistSync {
         r
     }
 
-    /// Mark dirty and schedule a push. Throttled (`now` = false): one push per 15 s window (longer while GitHub fails), every change made
+    /// Mark dirty and schedule a push. Throttled (`now` = false): one push per 60 s window (longer while GitHub fails), every change made
     /// meanwhile is coalesced into it. `now` = episode end / delete / skip change: replaces the pending timer
     /// with a short one (so a burst of immediate events is still one PATCH). The timer slot is emptied by the
     /// task itself before it pushes, so changes made during a push arm the next window instead of being lost,
@@ -413,6 +433,9 @@ impl Transport for HttpTransport {
             }
             let resp = rb.send().await.map_err(|_| "เน็ตต่อ GitHub ไม่ได้".to_string())?;
             let status = resp.status();
+            if let Some(m) = rate_limit_err(status.as_u16(), resp.headers()) {
+                return Err(m);
+            }
             let text = resp.text().await.map_err(|_| "เน็ตต่อ GitHub ไม่ได้".to_string())?;
             if !status.is_success() {
                 let msg = serde_json::from_str::<Value>(&text).ok().and_then(|v| v.get("message").and_then(|m| m.as_str()).map(|s| s.to_string()));
@@ -441,6 +464,9 @@ impl Transport for HttpTransport {
             }
             let resp = rb.send().await.map_err(|_| "เน็ตต่อ GitHub ไม่ได้".to_string())?;
             let status = resp.status();
+            if let Some(m) = rate_limit_err(status.as_u16(), resp.headers()) {
+                return Err(m);
+            }
             if status.as_u16() == 304 {
                 return Ok(None);
             }
@@ -468,6 +494,16 @@ impl Transport for HttpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rate_limit_message_cases() {
+        let m = rate_limit_message(403, Some("0"), Some("1060"), 1000).unwrap();
+        assert!(m.contains("100 ครั้ง/ชม.") && m.contains("1 นาที"));
+        assert!(rate_limit_message(429, Some("0"), None, 0).unwrap().ends_with("ครั้ง/ชม."));
+        assert_eq!(rate_limit_message(403, Some("5"), Some("9"), 0), None);
+        assert_eq!(rate_limit_message(403, None, None, 0), None);
+        assert_eq!(rate_limit_message(404, Some("0"), Some("9"), 0), None);
+    }
     use crate::store::MemSecrets;
     use std::path::PathBuf;
 

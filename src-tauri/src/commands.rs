@@ -193,7 +193,7 @@ pub fn history_get(st: S<'_>) -> History {
     st.store.snapshot()
 }
 
-/// pos/dur/ep/url/title/seriesUrl/poster/done/nextUrl; the first `done: true` pushes to the gist soon; later patches are throttled (30 s).
+/// pos/dur/ep/url/title/seriesUrl/poster/done/nextUrl; the first `done: true` pushes to the gist soon; later patches are throttled (60 s).
 #[tauri::command]
 pub fn history_progress(st: S<'_>, slug: String, patch: Map<String, Value>) {
     let patch: Map<String, Value> = patch.into_iter().map(|(k, v)| (k, H::normalize_numbers(&v))).collect();
