@@ -6,6 +6,7 @@ pub mod downloads;
 pub mod error;
 pub mod events;
 pub mod fairy;
+pub mod firebase;
 pub mod folder_dialog;
 pub mod fourhd;
 pub mod gist;
