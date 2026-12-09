@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fb-login-cancel"
+description = "Enables the fb_login_cancel command without any pre-configured scope."
+commands.allow = ["fb_login_cancel"]
+
+[[permission]]
+identifier = "deny-fb-login-cancel"
+description = "Denies the fb_login_cancel command without any pre-configured scope."
+commands.deny = ["fb_login_cancel"]

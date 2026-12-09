@@ -8,13 +8,15 @@ use crate::gist::{ConnectResult, GistSync, SyncState};
 use crate::history::{self as H, History};
 use crate::net::Net;
 use crate::parsers::{SeriesCard, SeriesDetail};
-use crate::store::{HistoryStore, Settings, SettingsStore};
+use crate::store::{HistoryStore, Secrets, Settings, SettingsStore};
 use crate::sync_router::SyncRouter;
 use crate::videoproto;
 use crate::dl_worker::{DlManager, EnqueueItem, EnqueueResult};
 use crate::downloads::{DlStatus, Usage};
 use crate::fairy::FairyCatalog;
-use crate::firebase::auth::FirebaseAuth;
+use crate::firebase::auth::{qr_url, CancelToken, DeviceCode, FirebaseAuth};
+use crate::firebase::migration::{MigrateResult, MigrationRunner};
+use crate::firebase::{config as fb_config, qr, FbErr};
 use crate::firebase::events::FirebaseEvents;
 use crate::fourhd::HdCatalog;
 use crate::ytcatalog::YtCatalog;
@@ -35,6 +37,10 @@ pub struct AppState {
     pub gist: Arc<GistSync>,
     pub router: Arc<SyncRouter>,
     pub fb_auth: Arc<FirebaseAuth>,
+    pub secrets: Arc<dyn Secrets>,
+    pub fb_migration: Arc<MigrationRunner>,
+    /// The device-flow code being waited on, and the switch that stops the wait.
+    pub fb_login: Mutex<Option<(DeviceCode, Arc<CancelToken>)>>,
     pub events: Arc<EventStore>,
     pub events_sync: Arc<EventsSync>,
     pub fb_events: Arc<FirebaseEvents>,
@@ -245,6 +251,154 @@ pub async fn sync_pull(st: S<'_>) -> Res<()> {
 #[tauri::command]
 pub fn sync_state(st: S<'_>) -> SyncState {
     st.router.state()
+}
+
+// ---------------------------------------------------------------- Google sign-in (Firebase sync)
+
+/// Event "fb" and the `fb_info` answer: what the settings row and the connect dialog show.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FbInfo {
+    pub signed_in: bool,
+    /// Signed in once but the refresh token is dead: only a new sign-in helps.
+    pub needs_relogin: bool,
+    pub email: Option<String>,
+    /// The old GitHub token is still stored: the migration is not finished (or never ran).
+    pub has_gist_token: bool,
+    /// False = this build cannot do the code sign-in.
+    pub has_tv_secret: bool,
+    pub migrating: bool,
+    /// Debug build pointed at the Firebase emulator (the test sign-in is available).
+    pub emulator: bool,
+}
+
+fn fb_info_of(st: &AppState) -> FbInfo {
+    FbInfo {
+        signed_in: st.fb_auth.signed_in(),
+        needs_relogin: st.fb_auth.needs_relogin(),
+        email: st.fb_auth.email(),
+        // A7_NO_SYNC never reads the credential store
+        has_gist_token: !crate::gist::sync_disabled_by_env() && st.secrets.token().is_some(),
+        has_tv_secret: st.fb_auth.has_tv_secret(),
+        migrating: st.fb_migration.running(),
+        emulator: fb_config::emulator().is_some(),
+    }
+}
+
+fn fb_err(e: FbErr) -> A7Error {
+    A7Error::network(e.msg)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FbLoginStart {
+    pub user_code: String,
+    pub verification_url: String,
+    pub qr_svg: String,
+    pub expires_at_ms: i64,
+}
+
+#[derive(Serialize)]
+pub struct FbLoginDone {
+    pub email: Option<String>,
+}
+
+#[tauri::command]
+pub fn fb_info(st: S<'_>) -> FbInfo {
+    fb_info_of(&st)
+}
+
+/// Asks Google for a code to type at google.com/device; a code still being waited on is cancelled.
+#[tauri::command]
+pub async fn fb_login_start(st: S<'_>) -> Res<FbLoginStart> {
+    let code = st.fb_auth.start_device_flow().await.map_err(fb_err)?;
+    if let Some((_, old)) = st.fb_login.lock().unwrap().replace((code.clone(), Arc::new(CancelToken::default()))) {
+        old.cancel();
+    }
+    Ok(FbLoginStart {
+        qr_svg: qr::svg(&qr_url(&code)).unwrap_or_default(),
+        user_code: code.user_code,
+        verification_url: code.verification_url,
+        expires_at_ms: code.expires_at_ms,
+    })
+}
+
+/// Waits until the code is approved, signs in to Firebase, switches the router and starts the migration.
+#[tauri::command]
+pub async fn fb_login_wait(app: AppHandle, st: S<'_>) -> Res<FbLoginDone> {
+    let (code, cancel) = st.fb_login.lock().unwrap().clone().ok_or_else(|| A7Error::network("ยังไม่ได้ขอรหัส"))?;
+    let google = st.fb_auth.await_device_flow(&code, &cancel).await.map_err(fb_err);
+    {
+        let mut cur = st.fb_login.lock().unwrap();
+        if cur.as_ref().is_some_and(|(c, _)| *c == code) {
+            *cur = None;
+        }
+    }
+    st.fb_auth.sign_in_with_google_id_token(&google?).await.map_err(fb_err)?;
+    Ok(finish_sign_in(&app, &st))
+}
+
+#[tauri::command]
+pub fn fb_login_cancel(st: S<'_>) {
+    if let Some((_, c)) = st.fb_login.lock().unwrap().take() {
+        c.cancel();
+    }
+}
+
+/// Debug build + Firebase emulator only: signs in with an unsigned fake Google token (the Auth emulator accepts it).
+#[tauri::command]
+pub async fn fb_login_test(app: AppHandle, st: S<'_>) -> Res<FbLoginDone> {
+    if !cfg!(debug_assertions) || fb_config::emulator().is_none() {
+        return Err(A7Error::network("ใช้ได้เฉพาะ debug build ที่ตั้ง A7_FIREBASE_EMULATOR"));
+    }
+    let fake = serde_json::json!({"sub": "emu-user-1", "email": "test@example.com"}).to_string();
+    st.fb_auth.sign_in_with_google_id_token(&fake).await.map_err(fb_err)?;
+    Ok(finish_sign_in(&app, &st))
+}
+
+/// After a sign-in: the router moves to Firebase, the UI hears about it, the old gist data moves over in the background.
+fn finish_sign_in(app: &AppHandle, st: &AppState) -> FbLoginDone {
+    st.router.on_signed_in_changed();
+    let _ = app.emit("fb", fb_info_of(st));
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        migrate_and_emit(&a).await;
+    });
+    FbLoginDone { email: st.fb_auth.email() }
+}
+
+async fn migrate_and_emit(app: &AppHandle) -> MigrateResult {
+    let st = app.state::<AppState>();
+    let runner = st.fb_migration.clone();
+    let a = app.clone();
+    let r = runner
+        .run(move || {
+            let st = a.state::<AppState>();
+            let _ = a.emit("fb", fb_info_of(&st));
+        })
+        .await;
+    // the gist token may be gone now: the router's fallback backend must see it
+    st.router.gist().resync_state();
+    r
+}
+
+/// Moves the old gist data to Firebase (also the "try again" button). Safe to run any number of times.
+#[tauri::command]
+pub async fn fb_migrate(app: AppHandle) -> Res<MigrateResult> {
+    Ok(migrate_and_emit(&app).await)
+}
+
+/// Firebase secrets cleared; the router goes back to the gist (if a GitHub token is still there) or Off. Local history stays.
+#[tauri::command]
+pub fn fb_sign_out(app: AppHandle, st: S<'_>) {
+    if let Some((_, c)) = st.fb_login.lock().unwrap().take() {
+        c.cancel();
+    }
+    st.fb_auth.sign_out();
+    st.router.firebase().reset();
+    st.fb_events.reset();
+    st.router.on_signed_in_changed();
+    let _ = app.emit("fb", fb_info_of(&st));
 }
 
 // ---------------------------------------------------------------- stats log (docs/stats/SPEC.md)

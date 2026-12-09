@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fb-login-start"
+description = "Enables the fb_login_start command without any pre-configured scope."
+commands.allow = ["fb_login_start"]
+
+[[permission]]
+identifier = "deny-fb-login-start"
+description = "Denies the fb_login_start command without any pre-configured scope."
+commands.deny = ["fb_login_start"]

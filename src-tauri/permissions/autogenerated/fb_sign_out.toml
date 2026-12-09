@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fb-sign-out"
+description = "Enables the fb_sign_out command without any pre-configured scope."
+commands.allow = ["fb_sign_out"]
+
+[[permission]]
+identifier = "deny-fb-sign-out"
+description = "Denies the fb_sign_out command without any pre-configured scope."
+commands.deny = ["fb_sign_out"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fb-migrate"
+description = "Enables the fb_migrate command without any pre-configured scope."
+commands.allow = ["fb_migrate"]
+
+[[permission]]
+identifier = "deny-fb-migrate"
+description = "Denies the fb_migrate command without any pre-configured scope."
+commands.deny = ["fb_migrate"]

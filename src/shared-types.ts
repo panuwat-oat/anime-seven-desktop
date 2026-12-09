@@ -249,10 +249,40 @@ export interface EventsInfo {
   /** `t` of the first event (null = empty). */
   since: number | null
   dirty: boolean
-  /** Events gist id; null = events sync off / not created yet. */
+  /** Events gist id; null = events sync off / not created yet (always null while signed in with Google). */
   gistId: string | null
   syncOn: boolean
+  /** Signed in with Google: the events travel through Firebase. */
+  firebase: boolean
+  /** Firebase uid, for the `firebase database:get /users/<uid>/events` command; null when not signed in. */
+  uid: string | null
 }
+
+/** What the settings row and the connect dialog show; also the payload of the `fb` event. */
+export interface FbInfo {
+  signedIn: boolean
+  /** Signed in once but the refresh token is dead: only a new sign-in helps. */
+  needsRelogin: boolean
+  email: string | null
+  /** The old GitHub token is still stored (migration not finished or never ran). */
+  hasGistToken: boolean
+  /** false = this build cannot do the code sign-in. */
+  hasTvSecret: boolean
+  migrating: boolean
+  /** Debug build on the Firebase emulator: `fb.loginTest` works. */
+  emulator: boolean
+}
+
+export interface FbLoginStart {
+  /** The code to type at google.com/device. */
+  userCode: string
+  verificationUrl: string
+  /** SVG markup of the QR code for `verificationUrl?user_code=…`. */
+  qrSvg: string
+  expiresAtMs: number
+}
+
+export type MigrateResult = { kind: 'Done'; series: number; events: number } | { kind: 'Partial'; reason: string }
 
 export interface GenreCacheEntry {
   /** AniList genre names; empty = AniList does not know the title. */
@@ -294,6 +324,22 @@ export interface A7Api {
     state(): Promise<SyncState>
   }
   onSync(cb: (s: SyncState) => void): () => void
+  /** Google sign-in (Firebase sync). */
+  fb: {
+    info(): Promise<FbInfo>
+    /** Asks Google for a code; a code still being waited on is cancelled. Fails with "เวอร์ชันนี้ไม่มีค่า TV client" when the build has no secret. */
+    loginStart(): Promise<FbLoginStart>
+    /** Resolves when the code is approved and Firebase signed in (migration starts by itself); rejects "รหัสหมดอายุ" / "ยกเลิกแล้ว" / … */
+    loginWait(): Promise<{ email: string | null }>
+    loginCancel(): Promise<void>
+    /** Debug + emulator only; rejects in release builds. */
+    loginTest(): Promise<{ email: string | null }>
+    /** Moves the old gist data to Firebase; safe to run again ("ลองอีกครั้ง"). */
+    migrate(): Promise<MigrateResult>
+    /** Local history stays; sync goes back to the gist when a GitHub token is still stored, else off. */
+    signOut(): Promise<void>
+  }
+  onFb(cb: (i: FbInfo) => void): () => void
   settings: {
     get(): Promise<Settings>
     set(partial: Partial<Settings>): Promise<Settings>

@@ -4,6 +4,8 @@ pub mod auth;
 pub mod config;
 pub mod events;
 pub mod history;
+pub mod migration;
+pub mod qr;
 pub mod rest;
 pub mod slug;
 pub mod sse;

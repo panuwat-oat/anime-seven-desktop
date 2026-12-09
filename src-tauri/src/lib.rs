@@ -137,6 +137,17 @@ pub fn run() {
                 Arc::new(gist::HttpTransport::new(net.client.clone(), gist::API.to_string())),
             );
             let fb_events = firebase::events::FirebaseEvents::new(events.clone(), fb_auth.clone(), rest.clone());
+            let migration = firebase::migration::MigrationRunner::new(Arc::new(firebase::migration::Migration {
+                secrets: secrets.clone(),
+                gist: Arc::new(firebase::migration::RealGist { gist: gist.clone(), events: events_sync.clone() }),
+                fb_history: fb.clone(),
+                fb_events: fb_events.clone(),
+                auth: fb_auth.clone(),
+                rest: rest.clone(),
+                store: store.clone(),
+                events: events.clone(),
+                now: firebase::real_clock(),
+            }));
             let genres = Arc::new(events::Genres::new(
                 dir.join("genres-cache.json"),
                 Arc::new(events::HttpAni::new(net.client.clone())),
@@ -190,6 +201,9 @@ pub fn run() {
                 gist: gist.clone(),
                 router: router.clone(),
                 fb_auth: fb_auth.clone(),
+                secrets: secrets.clone(),
+                fb_migration: migration,
+                fb_login: Mutex::new(None),
                 events: events.clone(),
                 events_sync: events_sync.clone(),
                 fb_events: fb_events.clone(),
@@ -335,6 +349,13 @@ pub fn run() {
             commands::sync_disconnect,
             commands::sync_pull,
             commands::sync_state,
+            commands::fb_info,
+            commands::fb_login_start,
+            commands::fb_login_wait,
+            commands::fb_login_cancel,
+            commands::fb_login_test,
+            commands::fb_migrate,
+            commands::fb_sign_out,
             commands::settings_get,
             commands::settings_set,
             commands::update_check,

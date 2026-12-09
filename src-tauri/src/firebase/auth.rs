@@ -112,6 +112,9 @@ impl FirebaseAuth {
     }
 
     pub async fn start_device_flow(&self) -> Result<DeviceCode, FbErr> {
+        if self.disabled {
+            return Err(FbErr::new("ซิงก์ปิดอยู่ (A7_NO_SYNC)"));
+        }
         if self.tv_secret.is_none() {
             return Err(FbErr::new(NO_TV_SECRET));
         }
@@ -171,6 +174,9 @@ impl FirebaseAuth {
 
     /// Returns the Firebase uid; stores refresh token, uid and email.
     pub async fn sign_in_with_google_id_token(&self, id_token: &str) -> Result<String, FbErr> {
+        if self.disabled {
+            return Err(FbErr::new("ซิงก์ปิดอยู่ (A7_NO_SYNC)"));
+        }
         let enc: String = url::form_urlencoded::byte_serialize(id_token.as_bytes()).collect();
         let body = json!({
             "postBody": format!("id_token={enc}&providerId=google.com"),

@@ -16,9 +16,12 @@ import type {
   DlStatus,
   DlUsage,
   EventsInfo,
+  FbInfo,
+  FbLoginStart,
   GenreCacheEntry,
   History,
   MediaKey,
+  MigrateResult,
   ProgressPatch,
   SeriesCard,
   SeriesDetail,
@@ -96,6 +99,16 @@ export const a7: A7Api & A7Extra = {
     state: () => call<SyncState>('sync_state')
   },
   onSync: (cb) => on<SyncState>('sync', cb),
+  fb: {
+    info: () => call<FbInfo>('fb_info'),
+    loginStart: () => call<FbLoginStart>('fb_login_start'),
+    loginWait: () => call<{ email: string | null }>('fb_login_wait'),
+    loginCancel: () => call<void>('fb_login_cancel'),
+    loginTest: () => call<{ email: string | null }>('fb_login_test'),
+    migrate: () => call<MigrateResult>('fb_migrate'),
+    signOut: () => call<void>('fb_sign_out')
+  },
+  onFb: (cb) => on<FbInfo>('fb', cb),
   settings: {
     get: () => call<Settings>('settings_get'),
     set: (partial) => call<Settings>('settings_set', { partial })
