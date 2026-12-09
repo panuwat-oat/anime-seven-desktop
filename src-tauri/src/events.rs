@@ -73,10 +73,10 @@ pub fn month_from_remote(name: &str) -> Option<String> {
     is_month(m).then(|| m.to_string())
 }
 
-fn ev_t(e: &Value) -> i64 {
+pub fn ev_t(e: &Value) -> i64 {
     e.get("t").and_then(|t| t.as_i64().or_else(|| t.as_f64().map(|f| f as i64))).unwrap_or(0)
 }
-fn ev_id(e: &Value) -> &str {
+pub fn ev_id(e: &Value) -> &str {
     e.get("id").and_then(|i| i.as_str()).unwrap_or("")
 }
 fn ev_type(e: &Value) -> &str {
@@ -100,10 +100,12 @@ pub fn month_text(events: &[Value]) -> String {
 
 /// Lines that are not a JSON object with a string `id` are skipped (never fatal).
 pub fn parse_lines(text: &str) -> Vec<Value> {
-    text.lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l.trim()).ok())
-        .filter(|v| v.is_object() && v.get("id").map(|i| i.is_string()).unwrap_or(false) && v.get("t").map(|t| t.is_number()).unwrap_or(false))
-        .collect()
+    text.lines().filter_map(|l| serde_json::from_str::<Value>(l.trim()).ok()).filter(is_event).collect()
+}
+
+/// A JSON object with a string `id` and a numeric `t`.
+pub fn is_event(v: &Value) -> bool {
+    v.is_object() && v.get("id").map(|i| i.is_string()).unwrap_or(false) && v.get("t").map(|t| t.is_number()).unwrap_or(false)
 }
 
 fn new_dev_id() -> String {
@@ -421,11 +423,11 @@ impl EventStore {
 
     // ---- sync bookkeeping
 
-    fn dirty_files(&self) -> Vec<(String, String)> {
+    pub(crate) fn dirty_files(&self) -> Vec<(String, String)> {
         let g = self.inner.lock().unwrap();
         g.state.dirty.iter().filter_map(|m| g.months.get(m).filter(|v| !v.is_empty()).map(|v| (m.clone(), month_text(v)))).collect()
     }
-    fn month_content(&self, month: &str) -> Option<String> {
+    pub(crate) fn month_content(&self, month: &str) -> Option<String> {
         let g = self.inner.lock().unwrap();
         g.months.get(month).filter(|v| !v.is_empty()).map(|v| month_text(v))
     }
@@ -437,11 +439,36 @@ impl EventStore {
         g.state.sizes.insert(month.to_string(), size);
         self.save_state(&g);
     }
-    fn clear_pending(&self) -> Option<i64> {
+    pub(crate) fn clear_pending(&self) -> Option<i64> {
         self.inner.lock().unwrap().state.clear_pending
     }
+    /// Months with events not yet pushed.
+    pub(crate) fn dirty_months(&self) -> Vec<String> {
+        self.inner.lock().unwrap().state.dirty.iter().cloned().collect()
+    }
+    pub(crate) fn month_events(&self, month: &str) -> Vec<Value> {
+        self.inner.lock().unwrap().months.get(month).cloned().unwrap_or_default()
+    }
+    /// Firebase push done: a month is clean only if it still holds the `n` events that were sent (an event logged
+    /// meanwhile keeps it dirty); `clear_done` = the clear at that `t` has been applied remotely.
+    pub(crate) fn pushed_firebase(&self, sent: &[(String, usize)], clear_done: Option<i64>) {
+        let mut g = self.inner.lock().unwrap();
+        for (m, n) in sent {
+            if g.months.get(m).map(|v| v.len()).unwrap_or(0) == *n {
+                g.state.dirty.remove(m);
+            }
+        }
+        if clear_done.is_some() && g.state.clear_pending == clear_done {
+            g.state.clear_pending = None;
+        }
+        let empty: Vec<String> = g.state.dirty.iter().filter(|m| !g.months.contains_key(*m)).cloned().collect();
+        for m in empty {
+            g.state.dirty.remove(&m);
+        }
+        self.save_state(&g);
+    }
     /// Pushed: those months are clean now, recorded with the size the gist reports for them.
-    fn pushed(&self, sent: &[(String, i64)], deleted: &[String], clear_done: bool) {
+    pub(crate) fn pushed(&self, sent: &[(String, i64)], deleted: &[String], clear_done: bool) {
         let mut g = self.inner.lock().unwrap();
         for (m, size) in sent {
             g.state.dirty.remove(m);

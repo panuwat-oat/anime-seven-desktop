@@ -14,6 +14,8 @@ use crate::videoproto;
 use crate::dl_worker::{DlManager, EnqueueItem, EnqueueResult};
 use crate::downloads::{DlStatus, Usage};
 use crate::fairy::FairyCatalog;
+use crate::firebase::auth::FirebaseAuth;
+use crate::firebase::events::FirebaseEvents;
 use crate::fourhd::HdCatalog;
 use crate::ytcatalog::YtCatalog;
 use serde::Serialize;
@@ -32,8 +34,10 @@ pub struct AppState {
     pub settings: SettingsStore,
     pub gist: Arc<GistSync>,
     pub router: Arc<SyncRouter>,
+    pub fb_auth: Arc<FirebaseAuth>,
     pub events: Arc<EventStore>,
     pub events_sync: Arc<EventsSync>,
+    pub fb_events: Arc<FirebaseEvents>,
     pub genres: Arc<Genres>,
     pub dl: Arc<DlManager>,
     pub update: Mutex<UpdateInner>,
@@ -250,8 +254,13 @@ pub fn sync_state(st: S<'_>) -> SyncState {
 pub fn events_append(st: S<'_>, ev: Value) {
     let ty = ev.get("type").and_then(|t| t.as_str()).unwrap_or("").to_string();
     if st.events.append(&ev).is_some() {
-        // config / genre_set go out almost at once, everything else on the 5 minute timer
-        st.events_sync.schedule(matches!(ty.as_str(), "config" | "genre_set"));
+        // config / genre_set go out almost at once, everything else on the timer (Firebase 60 s, gist 5 min)
+        let now = matches!(ty.as_str(), "config" | "genre_set");
+        if st.router.using_firebase() {
+            st.fb_events.schedule_push(now);
+        } else {
+            st.events_sync.schedule(now);
+        }
     }
 }
 
@@ -269,23 +278,36 @@ pub struct EventsInfoOut {
     /// Events gist id (null = events sync off / not created yet). Shown only in the "ask Claude" text, never written to files.
     pub gist_id: Option<String>,
     pub sync_on: bool,
+    /// Events travel through Firebase (signed in with Google); `uid` is the account's id for the "ask Claude" command.
+    pub firebase: bool,
+    pub uid: Option<String>,
 }
 
 #[tauri::command]
 pub fn events_info(st: S<'_>) -> EventsInfoOut {
-    EventsInfoOut { info: st.events.info(), gist_id: st.events_sync.gist_id(), sync_on: st.events_sync.enabled() }
+    if st.router.using_firebase() {
+        return EventsInfoOut { info: st.events.info(), gist_id: None, sync_on: true, firebase: true, uid: st.fb_auth.uid() };
+    }
+    EventsInfoOut { info: st.events.info(), gist_id: st.events_sync.gist_id(), sync_on: st.events_sync.enabled(), firebase: false, uid: None }
 }
 
 /// "ลบสถิติทั้งหมด": drops every event here, then the gist is cleaned and other devices follow on their next pull.
 #[tauri::command]
 pub fn events_clear(st: S<'_>) {
     st.events.clear();
-    st.events_sync.schedule(true);
+    if st.router.using_firebase() {
+        st.fb_events.schedule_push(true);
+    } else {
+        st.events_sync.schedule(true);
+    }
 }
 
 /// Pull + push now (stats page opens). Errors are returned for logging only.
 #[tauri::command]
 pub async fn events_sync(st: S<'_>) -> Res<()> {
+    if st.router.using_firebase() {
+        return st.fb_events.sync().await.map_err(A7Error::network);
+    }
     st.events_sync.sync().await.map_err(A7Error::network)
 }
 

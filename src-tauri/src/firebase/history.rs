@@ -1,6 +1,6 @@
 //! History over Firebase RTDB REST: PATCH only the slugs that are ahead of the server, SSE for live changes from
 //! other devices. Port of FirebaseSync.kt; same state/backoff patterns as `gist::GistSync`.
-use super::rest::{Rest, JSON};
+use super::rest::Rest;
 use super::{config, real_sleeper, slug, FbErr, Sleeper, NO_NETWORK};
 use crate::firebase::auth::FirebaseAuth;
 use crate::gist::{StateListener, SyncState, IMMEDIATE_DELAY};
@@ -375,13 +375,8 @@ impl FirebaseSync {
         Ok(())
     }
 
-    /// One RTDB call under `users/<uid>/`; an expired token (not a rules denial) is refreshed and the call repeated once.
     async fn rtdb(&self, method: &str, path: &str, body: Option<String>) -> Result<(u16, String), FbErr> {
-        let (code, text) = self.rest.send(method, &self.url(path, &self.auth.id_token(false).await?)?, body.clone(), JSON).await?;
-        if code == 401 && text.to_lowercase().contains("expired") {
-            return Ok(self.rest.send(method, &self.url(path, &self.auth.id_token(true).await?)?, body, JSON).await?);
-        }
-        Ok((code, text))
+        super::rtdb_call(&*self.rest, &self.auth, method, path, body).await
     }
 
     fn url(&self, path: &str, token: &str) -> Result<String, FbErr> {

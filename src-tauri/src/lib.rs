@@ -136,6 +136,7 @@ pub fn run() {
                 secrets.clone(),
                 Arc::new(gist::HttpTransport::new(net.client.clone(), gist::API.to_string())),
             );
+            let fb_events = firebase::events::FirebaseEvents::new(events.clone(), fb_auth.clone(), rest.clone());
             let genres = Arc::new(events::Genres::new(
                 dir.join("genres-cache.json"),
                 Arc::new(events::HttpAni::new(net.client.clone())),
@@ -188,8 +189,10 @@ pub fn run() {
                 settings: store::SettingsStore::new(dir.join("settings.json")),
                 gist: gist.clone(),
                 router: router.clone(),
+                fb_auth: fb_auth.clone(),
                 events: events.clone(),
                 events_sync: events_sync.clone(),
+                fb_events: fb_events.clone(),
                 genres: genres.clone(),
                 dl: dl.clone(),
                 update: Mutex::new(UpdateInner {
@@ -220,9 +223,12 @@ pub fn run() {
             }
             // events: pull what the other devices logged (and push ours), best effort
             if !selftest {
-                let es = events_sync.clone();
+                let (es, fe, r) = (events_sync.clone(), fb_events.clone(), router.clone());
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = es.sync().await {
+                    if r.using_firebase() {
+                        fe.pull_if_stale().await;
+                        fe.push().await;
+                    } else if let Err(e) = es.sync().await {
                         eprintln!("[events] start sync failed: {e}");
                     }
                 });
@@ -287,11 +293,15 @@ pub fn run() {
                         let st = app.state::<AppState>();
                         let (hist, ev) = (st.router.is_dirty(), st.events.is_dirty());
                         if hist || ev {
-                            let (r, es) = (st.router.clone(), st.events_sync.clone());
+                            let (r, es, fe) = (st.router.clone(), st.events_sync.clone(), st.fb_events.clone());
                             let both = async move {
                                 tokio::join!(
                                     async { if hist { let _ = r.push().await; } },
-                                    async { if ev { let _ = es.sync().await; } }
+                                    async {
+                                        if ev {
+                                            if r.using_firebase() { fe.push().await; } else { let _ = es.sync().await; }
+                                        }
+                                    }
                                 )
                             };
                             let _ = tauri::async_runtime::block_on(async move { tokio::time::timeout(std::time::Duration::from_secs(3), both).await });

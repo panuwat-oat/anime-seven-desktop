@@ -2,6 +2,7 @@
 //! REST only (no SDK): `rest` is the HTTP surface (mocked in tests), `auth` the device-flow sign-in.
 pub mod auth;
 pub mod config;
+pub mod events;
 pub mod history;
 pub mod rest;
 pub mod slug;
@@ -59,4 +60,15 @@ pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 pub fn real_clock() -> Clock {
     Arc::new(crate::store::now_ms)
+}
+
+/// One RTDB call under `users/<uid>/`; an expired token (not a rules denial) is refreshed and the call repeated once.
+pub async fn rtdb_call(rest: &dyn rest::Rest, auth: &auth::FirebaseAuth, method: &str, path: &str, body: Option<String>) -> Result<(u16, String), FbErr> {
+    let uid = auth.uid().ok_or_else(|| FbErr::new("ยังไม่ได้ล็อกอิน"))?;
+    let url = |token: &str| config::rtdb_url(&format!("users/{uid}/{path}"), token);
+    let (code, text) = rest.send(method, &url(&auth.id_token(false).await?), body.clone(), rest::JSON).await?;
+    if code == 401 && text.to_lowercase().contains("expired") {
+        return Ok(rest.send(method, &url(&auth.id_token(true).await?), body, rest::JSON).await?);
+    }
+    Ok((code, text))
 }
