@@ -16,6 +16,7 @@ pub mod net;
 pub mod parsers;
 pub mod selftest;
 pub mod store;
+pub mod sync_router;
 pub mod videoproto;
 pub mod ytcatalog;
 
@@ -122,12 +123,17 @@ pub fn run() {
             let store = Arc::new(store::HistoryStore::new(dir.join("history.json")));
             let secrets: Arc<dyn store::Secrets> = Arc::new(store::KeyringSecrets::new());
             let gist = gist::GistSync::new(store.clone(), secrets.clone(), net.client.clone());
+            // Firebase sync (after a Google sign-in) and the router that picks it or the gist
+            let rest: Arc<dyn firebase::rest::Rest> = Arc::new(firebase::rest::HttpRest::new());
+            let fb_auth = firebase::auth::FirebaseAuth::new(rest.clone(), secrets.clone(), gist::sync_disabled_by_env());
+            let fb = firebase::history::FirebaseSync::new(store.clone(), fb_auth.clone(), rest.clone());
+            let router = sync_router::SyncRouter::new(gist.clone(), fb.clone(), fb_auth.clone());
 
             // stats log: local JSONL + its own secret gist (same token, separate mutex) + AniList genre cache
             let events = Arc::new(events::EventStore::new(&dir));
             let events_sync = events::EventsSync::new(
                 events.clone(),
-                secrets,
+                secrets.clone(),
                 Arc::new(gist::HttpTransport::new(net.client.clone(), gist::API.to_string())),
             );
             let genres = Arc::new(events::Genres::new(
@@ -152,22 +158,22 @@ pub fn run() {
                 )
             };
 
-            // history changes -> UI event + (throttled / immediate) gist push + download re-plan
+            // history changes -> UI event + (throttled / immediate) push through the router + download re-plan
             {
                 let h = handle.clone();
-                let g = gist.clone();
+                let r = router.clone();
                 let d = dl.clone();
                 store.set_listener(Arc::new(move |hist, push| {
                     let _ = h.emit("history", hist);
                     d.on_history(hist);
                     if let Some(now) = push {
-                        g.schedule_push(now);
+                        r.schedule_push(now);
                     }
                 }));
             }
             {
                 let h = handle.clone();
-                gist.set_listener(Arc::new(move |s| {
+                router.set_listener(Arc::new(move |s| {
                     let _ = h.emit("sync", s);
                 }));
             }
@@ -181,6 +187,7 @@ pub fn run() {
                 store: store.clone(),
                 settings: store::SettingsStore::new(dir.join("settings.json")),
                 gist: gist.clone(),
+                router: router.clone(),
                 events: events.clone(),
                 events_sync: events_sync.clone(),
                 genres: genres.clone(),
@@ -204,19 +211,12 @@ pub fn run() {
                     fa.refresh(&net).await;
                 });
             }
-            // history: pull now, then keep asking while the window is on screen
+            // history: pull now, then keep current while the window is on screen (gist poll or Firebase stream)
             if !selftest {
-                let (gist, h) = (gist.clone(), handle.clone());
-                tauri::async_runtime::spawn(async move {
-                    let _ = gist.poll().await;
-                    loop {
-                        tokio::time::sleep(gist.backoff(gist::POLL_EVERY)).await;
-                        let minimized = h.get_webview_window("main").and_then(|w| w.is_minimized().ok()).unwrap_or(false);
-                        if !minimized {
-                            let _ = gist.poll().await;
-                        }
-                    }
-                });
+                let (router, h) = (router.clone(), handle.clone());
+                tauri::async_runtime::spawn(router.run_background(move || {
+                    h.get_webview_window("main").and_then(|w| w.is_minimized().ok()).unwrap_or(false)
+                }));
             }
             // events: pull what the other devices logged (and push ours), best effort
             if !selftest {
@@ -276,21 +276,21 @@ pub fn run() {
                 }
                 // back at the PC: show what the phone did right away
                 WindowEvent::Focused(true) => {
-                    let g = app.state::<AppState>().gist.clone();
+                    let r = app.state::<AppState>().router.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = g.poll().await;
+                        let _ = r.pull().await;
                     });
                 }
                 WindowEvent::CloseRequested { .. } => {
                     // best effort: push the history and the events log before the process goes (3 s at most)
                     {
                         let st = app.state::<AppState>();
-                        let (hist, ev) = (st.gist.is_dirty(), st.events.is_dirty());
+                        let (hist, ev) = (st.router.is_dirty(), st.events.is_dirty());
                         if hist || ev {
-                            let (g, es) = (st.gist.clone(), st.events_sync.clone());
+                            let (r, es) = (st.router.clone(), st.events_sync.clone());
                             let both = async move {
                                 tokio::join!(
-                                    async { if hist { let _ = g.push().await; } },
+                                    async { if hist { let _ = r.push().await; } },
                                     async { if ev { let _ = es.sync().await; } }
                                 )
                             };

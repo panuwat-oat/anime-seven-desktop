@@ -2,6 +2,7 @@
 //! REST only (no SDK): `rest` is the HTTP surface (mocked in tests), `auth` the device-flow sign-in.
 pub mod auth;
 pub mod config;
+pub mod history;
 pub mod rest;
 pub mod slug;
 pub mod sse;

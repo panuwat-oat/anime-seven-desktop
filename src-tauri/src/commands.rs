@@ -9,6 +9,7 @@ use crate::history::{self as H, History};
 use crate::net::Net;
 use crate::parsers::{SeriesCard, SeriesDetail};
 use crate::store::{HistoryStore, Settings, SettingsStore};
+use crate::sync_router::SyncRouter;
 use crate::videoproto;
 use crate::dl_worker::{DlManager, EnqueueItem, EnqueueResult};
 use crate::downloads::{DlStatus, Usage};
@@ -30,6 +31,7 @@ pub struct AppState {
     pub store: Arc<HistoryStore>,
     pub settings: SettingsStore,
     pub gist: Arc<GistSync>,
+    pub router: Arc<SyncRouter>,
     pub events: Arc<EventStore>,
     pub events_sync: Arc<EventsSync>,
     pub genres: Arc<Genres>,
@@ -233,12 +235,12 @@ pub fn sync_disconnect(st: S<'_>) {
 
 #[tauri::command]
 pub async fn sync_pull(st: S<'_>) -> Res<()> {
-    st.gist.sync_now().await.map_err(|m| A7Error::network(m))
+    st.router.sync_now().await.map_err(|m| A7Error::network(m))
 }
 
 #[tauri::command]
 pub fn sync_state(st: S<'_>) -> SyncState {
-    st.gist.state()
+    st.router.state()
 }
 
 // ---------------------------------------------------------------- stats log (docs/stats/SPEC.md)
