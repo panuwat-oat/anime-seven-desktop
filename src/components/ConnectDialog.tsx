@@ -186,7 +186,7 @@ export function ConnectDialog({ onClose, startAt = 'login' }: { onClose: () => v
           {code && (
             <div style={{ textAlign: 'center' }}>
               {/* SVG made by our own backend (Rust qrcode), never user input */}
-              <div style={{ width: 150, height: 150, background: '#fff', padding: 8, borderRadius: 10, boxSizing: 'border-box', opacity: expired ? 0.3 : 1 }} dangerouslySetInnerHTML={{ __html: code.qrSvg }} />
+              <div className="qrbox" style={{ width: 150, height: 150, background: '#fff', padding: 8, borderRadius: 10, boxSizing: 'border-box', opacity: expired ? 0.3 : 1 }} dangerouslySetInnerHTML={{ __html: code.qrSvg }} />
               <div className="muted small" style={{ marginTop: 6 }}>สแกนด้วยกล้องมือถือ</div>
             </div>
           )}
